@@ -1,0 +1,6 @@
+Pillow>=10
+qrcode>=8,<9
+arabic-reshaper
+python-bidi
+pywin32; sys_platform == "win32"
+keyring>=25,<26; sys_platform == "win32"

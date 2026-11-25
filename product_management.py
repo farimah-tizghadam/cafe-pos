@@ -1,15 +1,18 @@
 
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog, simpledialog
+
+from product_photos import prepare_product_photo
 
 from database import (
-    get_product,
+    rename_product,
+    update_product_photo,
     get_products_with_categories,
     add_products,
     update_product_price,
+    update_product_category,
     delete_product,
 )
-
 
 class ProductManagement(tk.Toplevel):
     def __init__(self, parent, on_close=None):
@@ -22,6 +25,7 @@ class ProductManagement(tk.Toplevel):
 
         self.on_close = on_close
         self.products = []
+        self.new_photo = None
 
         # Keep this window above the main POS window.
         self.transient(parent)
@@ -86,8 +90,8 @@ class ProductManagement(tk.Toplevel):
         self.price_entry.grid(
             row=1, column=2, padx=8, pady=8
         )
-        
-        
+
+
         tk.Label(
             form,
             text="دسته‌بندی:",
@@ -104,9 +108,13 @@ class ProductManagement(tk.Toplevel):
             values=[
                 "سایر",
                 "قهوه گرم",
+                "قهوه سرد",
+                "نوشیدنی گرم",
                 "نوشیدنی سرد",
                 "چای و دمنوش",
-                "کیک و دسر"
+                "کیک و دسر",
+                "غذا",
+                "سیب‌زمینی"
             ]
         )
         self.category_combo.grid(
@@ -144,9 +152,10 @@ class ProductManagement(tk.Toplevel):
         self.product_list = tk.Listbox(
             list_frame,
             font=("Tahoma", 12),
-            justify="right",
             height=8
         )
+        if "justify" in self.product_list.keys():
+            self.product_list.configure(justify="right")
         self.product_list.pack(
             fill="both",
             expand=True
@@ -182,11 +191,112 @@ class ProductManagement(tk.Toplevel):
             command=self.change_price
         ).pack(side="right", padx=5)
 
+
+        self.edit_category_combo = ttk.Combobox(
+            edit_frame,
+            font=("Tahoma", 10),
+            justify="right",
+            state="readonly",
+            width=15,
+            values=[
+                "سایر",
+                "قهوه گرم",
+                "قهوه سرد",
+                "نوشیدنی گرم",
+                "نوشیدنی سرد",
+                "چای و دمنوش",
+                "کیک و دسر",
+                "غذا",
+                "سیب‌زمینی"
+            ]
+        )
+        self.edit_category_combo.set("سایر")
+        self.edit_category_combo.pack(side="right", padx=5)
+
+
+        ttk.Button(
+            edit_frame,
+            text="تغییر دسته‌بندی",
+            command=self.change_category
+        ).pack(side="right", padx=5)
+
         ttk.Button(
             edit_frame,
             text="غیرفعال کردن محصول",
             command=self.deactivate_product
         ).pack(side="left", padx=5)
+
+        self.photo_label = ttk.Label(form, text="عکسی انتخاب نشده")
+        self.photo_label.grid(row=0, column=0, padx=8)
+        ttk.Button(form, text="انتخاب عکس", command=self.choose_new_photo).grid(
+            row=1, column=0, padx=8
+        )
+        ttk.Button(form, text="پاک کردن انتخاب", command=self.clear_new_photo).grid(
+            row=2, column=0, padx=8
+        )
+
+        photo_actions = tk.Frame(self, bg="#f4f5f7")
+        photo_actions.pack(fill="x", padx=20, pady=(0, 10))
+        ttk.Button(photo_actions, text="تغییر نام", command=self.change_name).pack(
+            side="right", padx=5
+        )
+        ttk.Button(photo_actions, text="افزودن یا تعویض عکس", command=self.change_photo).pack(
+            side="right", padx=5
+        )
+
+    def choose_photo(self):
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="انتخاب عکس محصول",
+            filetypes=[("Images", "*.jpg *.jpeg *.png *.webp"), ("All files", "*.*")],
+        )
+        if not path:
+            return None
+        try:
+            return prepare_product_photo(path)
+        except Exception as error:
+            messagebox.showerror("عکس نامعتبر", str(error), parent=self)
+            return None
+
+    def choose_new_photo(self):
+        photo = self.choose_photo()
+        if photo is not None:
+            self.new_photo = photo
+            self.photo_label.config(text="عکس آماده ذخیره است")
+
+    def clear_new_photo(self):
+        self.new_photo = None
+        self.photo_label.config(text="عکسی انتخاب نشده")
+
+    def change_photo(self):
+        product = self.get_selected_product()
+        if product is None:
+            return
+        photo = self.choose_photo()
+        if photo is None:
+            return
+        try:
+            update_product_photo(product[0], photo)
+        except Exception as error:
+            messagebox.showerror("خطا در ذخیره عکس", str(error), parent=self)
+            return
+        messagebox.showinfo("موفقیت", "عکس محصول ذخیره شد.", parent=self)
+
+    def change_name(self):
+        product = self.get_selected_product()
+        if product is None:
+            return
+        name = simpledialog.askstring(
+            "تغییر نام", "نام جدید محصول", initialvalue=product[1], parent=self
+        )
+        if name is None:
+            return
+        try:
+            rename_product(product[0], name)
+        except Exception as error:
+            messagebox.showerror("خطا در تغییر نام", str(error), parent=self)
+            return
+        self.refresh_products()
 
     def refresh_products(self):
         products = get_products_with_categories()
@@ -258,7 +368,7 @@ class ProductManagement(tk.Toplevel):
             return
 
         try:
-            add_products(name, price, category)
+            add_products(name, price, category, self.new_photo)
         except Exception as error:
             messagebox.showerror(
                 "خطا",
@@ -267,6 +377,7 @@ class ProductManagement(tk.Toplevel):
             )
             return
 
+        self.clear_new_photo()
         self.name_entry.delete(0, tk.END)
         self.price_entry.delete(0, tk.END)
 
@@ -325,6 +436,47 @@ class ProductManagement(tk.Toplevel):
             "قیمت محصول تغییر کرد.",
             parent=self
         )
+
+
+    def change_category(self):
+        product = self.get_selected_product()
+
+        if product is None:
+            return
+
+        product_id, name, price = product
+        new_category = self.edit_category_combo.get()
+
+        confirmed = messagebox.askyesno(
+            "تأیید تغییر دسته‌بندی",
+            f"محصول: {name}\n"
+            f"دسته‌بندی جدید: {new_category}\n\n"
+            "آیا دسته‌بندی تغییر کند؟",
+            parent=self
+        )
+
+        if not confirmed:
+            return
+
+        try:
+            update_product_category(product_id, new_category)
+        except Exception as error:
+            messagebox.showerror(
+                "خطا",
+                f"دسته‌بندی تغییر نکرد:\n{error}",
+                parent=self
+            )
+            return
+
+        self.refresh_products()
+
+        messagebox.showinfo(
+            "موفقیت",
+            "دسته‌بندی محصول تغییر کرد.",
+            parent=self
+        )
+
+
 
     def deactivate_product(self):
         product = self.get_selected_product()

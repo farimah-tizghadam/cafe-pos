@@ -1,4 +1,5 @@
 from database import (
+    initialize_database,
     get_product, 
     add_products, 
     delete_product, 
@@ -264,6 +265,7 @@ def close_cashier_with_summery():
         print("Cashier closing cancelled.")
 
 def main():
+    initialize_database()
 
     while True:   
         cafe_management()

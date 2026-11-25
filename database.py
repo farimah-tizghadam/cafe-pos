@@ -3,6 +3,7 @@ import os
 import tempfile
 import sys
 from pathlib import Path
+from contextlib import closing
 from datetime import datetime
 
 
@@ -15,6 +16,12 @@ def get_database_path():
         app_folder = Path(__file__).resolve().parent
 
     return app_folder / "cafe.db"
+
+
+def get_product_images_path():
+    folder = get_database_path().parent / "product_images"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def connect():
@@ -408,7 +415,8 @@ def create_products_table():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             price INTEGER NOT NULL,
-            is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1))
+            is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
+            image_path TEXT
 
         )
     """)
@@ -440,6 +448,17 @@ def add_category_to_products():
 
 
 
+def add_image_path_to_products():
+    conn = connect()
+    try:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(products)")}
+        if "image_path" not in columns:
+            conn.execute("ALTER TABLE products ADD COLUMN image_path TEXT")
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def get_direct_sale_receipt(order_id):
     conn = connect()
 
@@ -466,7 +485,7 @@ def get_direct_sale_receipt(order_id):
 
         cursor.execute("""
             SELECT
-                p.name,
+                COALESCE(oi.product_name, p.name),
                 oi.quantity,
                 oi.price
             FROM order_items AS oi
@@ -520,7 +539,7 @@ def get_table_receipt(bill_id):
 
         cursor.execute("""
             SELECT
-                p.name,
+                COALESCE(oi.product_name, p.name),
                 oi.quantity,
                 oi.price
             FROM orders AS o
@@ -554,7 +573,7 @@ def get_table_receipt(bill_id):
 
 
 
-def add_products(name, price, category="سایر"):
+def add_products(name, price, category="سایر", photo=None):
     name = name.strip()
 
     if not name:
@@ -589,6 +608,12 @@ def add_products(name, price, category="سایر"):
             """,
             (name, price, category)
         )
+
+        if photo is not None:
+            conn.execute(
+                "INSERT INTO product_photos (product_id, digest, jpeg) VALUES (?, ?, ?)",
+                (cursor.lastrowid, *photo),
+            )
 
         conn.commit()
 
@@ -843,14 +868,15 @@ def save_order(
             cursor.execute(
                 """
                 INSERT INTO order_items
-                    (order_id, product_id, quantity, price)
-                VALUES (?, ?, ?, ?)
+                    (order_id, product_id, quantity, price, product_name)
+                VALUES (?, ?, ?, ?, (SELECT name FROM products WHERE id = ?))
                 """,
                 (
                     order_id,
                     item["product_id"],
                     item["quantity"],
-                    item["price"]
+                    item["price"],
+                    item["product_id"]
                 )
             )
 
@@ -903,7 +929,7 @@ def  get_order_items(order_id):
     cursor.execute(
         """
         SELECT 
-            products.name,
+            COALESCE(order_items.product_name, products.name),
             order_items.quantity,
             order_items.price
         FROM order_items
@@ -933,7 +959,7 @@ def get_table_bill_items(bill_id):
         cursor.execute(
             """
             SELECT
-                p.name,
+                COALESCE(oi.product_name, p.name) AS product_name,
                 SUM(oi.quantity) AS quantity,
                 oi.price
             FROM orders AS o
@@ -944,9 +970,9 @@ def get_table_bill_items(bill_id):
             WHERE o.bill_id = ?
             GROUP BY
                 p.id,
-                p.name,
+                COALESCE(oi.product_name, p.name),
                 oi.price
-            ORDER BY p.name
+            ORDER BY product_name
             """,
             (bill_id,)
         )
@@ -2195,14 +2221,79 @@ def update_cafe_settings(cafe_name, address, phone, receipt_paper_width=80):
 
     finally:
         conn.close()
+
+
+
+def update_product_category(product_id, new_category):
+    conn = connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE products SET category = ? WHERE id = ?",
+            (new_category, product_id)
+        )
+        conn.commit()
+    finally:
+        conn.close()
         
+
+def create_product_photos_table():
+    with closing(connect()) as connection, connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS product_photos (
+                product_id INTEGER PRIMARY KEY REFERENCES products(id),
+                digest TEXT NOT NULL,
+                jpeg BLOB NOT NULL
+            )
+        """)
+
+
+def update_product_photo(product_id, photo):
+    with closing(connect()) as connection, connection:
+        connection.execute("""
+            INSERT INTO product_photos (product_id, digest, jpeg)
+            VALUES (?, ?, ?)
+            ON CONFLICT(product_id) DO UPDATE SET
+                digest = excluded.digest, jpeg = excluded.jpeg
+        """, (product_id, *photo))
+
+
+def rename_product(product_id, name):
+    name = name.strip()
+    if not name:
+        raise ValueError("نام محصول نمی‌تواند خالی باشد.")
+    with closing(connect()) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        duplicate = connection.execute("""
+            SELECT 1 FROM products
+            WHERE is_active = 1 AND id != ? AND LOWER(TRIM(name)) = LOWER(?)
+        """, (product_id, name)).fetchone()
+        if duplicate:
+            raise ValueError("محصولی با این نام از قبل وجود دارد.")
+        connection.execute("UPDATE products SET name = ? WHERE id = ?", (name, product_id))
+
+
+def add_order_item_product_names():
+    with closing(connect()) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(order_items)")}
+        if "product_name" not in columns:
+            connection.execute("ALTER TABLE order_items ADD COLUMN product_name TEXT")
+            connection.execute("""
+                UPDATE order_items
+                SET product_name = (SELECT name FROM products WHERE id = order_items.product_id)
+            """)
+
 
 def initialize_database():
     create_products_table()
     add_category_to_products()
+    add_image_path_to_products()
+    create_product_photos_table()
     create_cashier_sessions_table()
     create_order_table()
     create_order_items_table()
+    add_order_item_product_names()
     create_cafe_tables()
 
     add_bill_id_to_orders()

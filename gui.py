@@ -1,9 +1,12 @@
 import os
 import sys
 import subprocess
+import webbrowser
+
+import qrcode
 from pathlib import Path
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 
 from database import (
     get_product,
@@ -36,6 +39,7 @@ from cafe_settings import show_cafe_settings
 from table_management import show_table_management
 from database import backup_database
 from menu_export import export_menu_json
+from menu_sync import MenuSync
 
 
 class CafePOS:
@@ -52,10 +56,14 @@ class CafePOS:
         self.selected_table_name = None
         self.selected_bill_id = None
 
+        self.menu_status = tk.StringVar(root)
+        self.menu_sync = MenuSync()
+        self.root.bind("<Destroy>", self.stop_menu_sync, add="+")
         self.setup_style()
         self.build_interface()
         self.update_status()
         self.load_products()
+        self.refresh_menu_status()
 
     def setup_style(self):
         self.root.configure(bg="#f4f5f7")
@@ -142,8 +150,8 @@ class CafePOS:
         
         ttk.Button(
             controls,
-            text="خروجی منوی دیجیتال",
-            command=self.export_digital_menu
+            text="منوی آنلاین",
+            command=self.show_online_menu
         ).pack(side="right", padx=5)
 
         ttk.Button(
@@ -256,9 +264,10 @@ class CafePOS:
         self.cart_list = tk.Listbox(
             cart_panel,
             font=("Tahoma", 12),
-            justify="right",
             height=14
         )
+        if "justify" in self.cart_list.keys():
+            self.cart_list.configure(justify="right")
         self.cart_list.pack(
             fill="both",
             expand=True,
@@ -804,6 +813,63 @@ class CafePOS:
     )
      
         
+    def stop_menu_sync(self, event):
+        if event.widget is self.root:
+            self.menu_sync.stop()
+
+    def refresh_menu_status(self):
+        self.menu_status.set(self.menu_sync.get_status())
+        self.root.after(1000, self.refresh_menu_status)
+
+    def show_online_menu(self):
+        window = tk.Toplevel(self.root)
+        window.title("منوی آنلاین")
+        window.transient(self.root)
+        ttk.Label(window, textvariable=self.menu_status).pack(padx=20, pady=12)
+
+        if self.menu_sync.url:
+            address = ttk.Entry(window, width=65)
+            address.insert(0, self.menu_sync.url)
+            address.config(state="readonly")
+            address.pack(padx=20, pady=6)
+            ttk.Button(window, text="باز کردن منو",
+                       command=lambda: webbrowser.open(self.menu_sync.url)).pack(pady=4)
+            ttk.Button(window, text="ذخیره کد QR",
+                       command=lambda: self.save_menu_qr(window)).pack(pady=4)
+            ttk.Button(window, text="تنظیم رمز حساب انتشار",
+                       command=lambda: self.set_menu_password(window)).pack(pady=4)
+
+        ttk.Button(window, text="خروجی فایل منو", command=self.export_digital_menu).pack(
+            padx=20, pady=12
+        )
+
+    def set_menu_password(self, window):
+        password = simpledialog.askstring(
+            "حساب انتشار منو", "رمز حساب انتشار", show="*", parent=window
+        )
+        if not password:
+            return
+        try:
+            self.menu_sync.save_password(password)
+        except Exception:
+            messagebox.showerror(
+                "ذخیره رمز ناموفق بود",
+                "دسترسی به مدیریت اعتبارنامه ویندوز ممکن نیست.",
+                parent=window,
+            )
+
+    def save_menu_qr(self, window):
+        path = filedialog.asksaveasfilename(
+            parent=window, initialfile="Cafe-Masir-QR.png", defaultextension=".png",
+            filetypes=[("PNG image", "*.png")],
+        )
+        if not path:
+            return
+        try:
+            qrcode.make(self.menu_sync.url, box_size=14, border=4).save(path)
+        except Exception as error:
+            messagebox.showerror("خطا در ذخیره کد QR", str(error), parent=window)
+
     def export_digital_menu(self):
         try:
             output_path = export_menu_json()
