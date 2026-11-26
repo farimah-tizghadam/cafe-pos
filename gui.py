@@ -836,21 +836,23 @@ class CafePOS:
                        command=lambda: webbrowser.open(self.menu_sync.url)).pack(pady=4)
             ttk.Button(window, text="ذخیره کد QR",
                        command=lambda: self.save_menu_qr(window)).pack(pady=4)
-            ttk.Button(window, text="تنظیم رمز حساب انتشار",
-                       command=lambda: self.set_menu_password(window)).pack(pady=4)
+            ttk.Button(window, text="تنظیم توکن GitHub",
+                       command=lambda: self.set_menu_token(window)).pack(pady=4)
 
         ttk.Button(window, text="خروجی فایل منو", command=self.export_digital_menu).pack(
             padx=20, pady=12
         )
 
-    def set_menu_password(self, window):
-        password = simpledialog.askstring(
-            "حساب انتشار منو", "رمز حساب انتشار", show="*", parent=window
+    def set_menu_token(self, window):
+        token = simpledialog.askstring(
+            "حساب انتشار منو", "توکن Fine-grained GitHub", show="*", parent=window
         )
-        if not password:
+        if not token:
             return
         try:
-            self.menu_sync.save_password(password)
+            self.menu_sync.save_token(token)
+        except ValueError as error:
+            messagebox.showerror("توکن نامعتبر", str(error), parent=window)
         except Exception:
             messagebox.showerror(
                 "ذخیره رمز ناموفق بود",

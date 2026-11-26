@@ -1,9 +1,11 @@
+import base64
 import json
-import sqlite3
 import tempfile
 import unittest
+from hashlib import sha1
+from io import BytesIO
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from time import monotonic, sleep
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -11,207 +13,189 @@ from urllib.error import HTTPError, URLError
 from PIL import Image
 
 import database
-import menu_sync
+import menu_sync as sync
 from product_photos import prepare_product_photo
 
 
-class LocalSupabase:
-    """Emulate the Auth, Storage and PostgREST responses used by the publisher."""
+def blob_id(body):
+    return sha1(f"blob {len(body)}\0".encode() + body).hexdigest()
 
+
+class GitHub:
     def __init__(self):
-        self.photos = {}
-        self.products = []
-        self.offline = Event()
-        self.fail_snapshot = False
-        self.login_count = 0
+        self.tree = {sync.MANIFEST: "old", "index.html": "protected"}
+        self.blobs = {}
+        self.head = "old-head"
+        self.next_tree = None
+        self.offline = False
+        self.conflict = False
+        self.publishes = 0
+        self.live_revision = "old"
+        self.stop = Event()
 
-    def open(self, request, timeout):
-        from io import BytesIO
-
-        if self.offline.is_set():
-            raise URLError("POS network unavailable")
-        assert request.get_header("Apikey") == "sb_publishable_test"
-        path = request.selector
-        if path == "/auth/v1/token?grant_type=password":
-            assert request.get_method() == "POST"
-            assert not request.has_header("Authorization")
-            assert json.loads(request.data) == {
-                "email": "publisher@example.com", "password": "fake-test-password"
-            }
-            self.login_count += 1
-            return BytesIO(b'{"access_token":"test-user-jwt","expires_in":3600}')
-
-        if path.startswith("/storage/v1/object/public/"):
-            assert request.get_method() == "HEAD"
-            assert not request.has_header("Authorization")
-            assert path.rsplit("/", 1)[-1] in self.photos
-            return BytesIO()
-
-        assert request.get_header("Authorization") == "Bearer test-user-jwt"
-        if path.startswith("/storage/v1/object/cafe-menu-photos/"):
-            assert request.get_method() == "POST"
-            assert request.get_header("X-upsert") == "false"
-            name = path.rsplit("/", 1)[-1]
-            if name in self.photos:
-                raise HTTPError(request.full_url, 409, "Duplicate", {},
-                                BytesIO(b'{"error":"Duplicate"}'))
-            self.photos[name] = request.data
-            return BytesIO()
-
-        assert path == "/rest/v1/cafe_menu?on_conflict=id"
-        assert request.get_method() == "POST"
-        assert request.get_header("Prefer") == "resolution=merge-duplicates,return=minimal"
-        if self.fail_snapshot:
-            raise HTTPError(request.full_url, 503, "Unavailable", {}, BytesIO())
-        snapshot = json.loads(request.data)
-        assert snapshot["id"] == 1
-        assert all(not p["photo"] or p["photo"] + ".jpg" in self.photos
-                   for p in snapshot["products"])
-        self.products = snapshot["products"]
-        return BytesIO()
+    def request(self, method, url, *, token=None, data=None, headers=None):
+        if self.offline:
+            raise URLError("Offline")
+        if url.startswith(sync.PUBLIC_URL):
+            assert token is None
+            return {"schema": 1, "revision": self.live_revision}
+        assert token == "test-token"
+        path = url.removeprefix(sync.API + "/git/")
+        if method == "GET":
+            if path == "ref/heads/preview-pages":
+                return {"object": {"sha": self.head}}
+            if path == "commits/" + self.head:
+                return {"tree": {"sha": "base-tree"}}
+            if path == "trees/base-tree?recursive=1":
+                return {"truncated": False, "tree": [
+                    {"path": p, "sha": sha, "type": "blob"} for p, sha in self.tree.items()
+                ]}
+        if (method, path) == ("POST", "blobs"):
+            body = base64.b64decode(data["content"])
+            digest = blob_id(body)
+            self.blobs[digest] = body
+            return {"sha": digest}
+        if (method, path) == ("POST", "trees"):
+            assert data["base_tree"] == "base-tree"
+            self.next_tree = {**self.tree, **{entry["path"]: entry["sha"] for entry in data["tree"]}}
+            return {"sha": "next-tree"}
+        if (method, path) == ("POST", "commits"):
+            assert data["parents"] == [self.head]
+            return {"sha": f"next-{self.publishes}"}
+        if (method, path) == ("PATCH", "refs/heads/preview-pages"):
+            assert data["force"] is False
+            if self.conflict:
+                raise HTTPError(url, 422, "Conflict", {}, BytesIO())
+            self.publishes += 1
+            self.head = data["sha"]
+            self.tree = self.next_tree
+            return {"object": {"sha": self.head}}
+        raise AssertionError((method, path))
 
 
 class MenuSyncTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.root = Path(self.directory.name)
-        path = self.root / "cafe.db"
-        database_path = patch.object(database, "get_database_path", return_value=path)
-        database_path.start()
-        self.addCleanup(database_path.stop)
-        with sqlite3.connect(path) as connection:
-            connection.execute("""
-                CREATE TABLE products (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-                    price INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1
-                )
-            """)
-            connection.execute("INSERT INTO products (name, price) VALUES ('Old item', 5000)")
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.db = self.root / "cafe.db"
+        paths = patch.object(database, "get_database_path", return_value=self.db)
+        paths.start()
+        self.addCleanup(paths.stop)
         database.initialize_database()
-        self.supabase = LocalSupabase()
-        self.config = menu_sync.MenuConfig(
-            "https://cafe.github.io/menu/",
-            "https://test.supabase.co",
-            "sb_publishable_test",
-            "publisher@example.com",
-        )
+        self.github = GitHub()
+        self.publisher = sync.MenuPublisher(lambda: "test-token")
+        self.publisher.request = self.github.request
+        self.catalog = sync.LocalCatalog()
 
     def photo(self, color):
         path = self.root / "photo.png"
-        Image.new("RGB", (800, 450), color).save(path)
+        Image.new("RGB", (1000, 500), color).save(path)
         photo = prepare_product_photo(path)
         path.unlink()
         return photo
 
-    def publisher(self):
-        publisher = menu_sync.MenuPublisher(self.config, lambda: "fake-test-password")
-        publisher.opener = self.supabase
-        return publisher
-
-    def test_snapshot_retries_and_keeps_previous_menu_until_commit(self):
-        first = self.photo("red")
-        database.add_products("لاته", 120000, "قهوه گرم", first)
-        publisher = self.publisher()
-        self.assertTrue(publisher.publish(lambda: None))
-        self.assertFalse(publisher.publish(lambda: None))
-        old_menu = self.supabase.products.copy()
-        self.assertEqual([p["name"] for p in old_menu], ["Old item", "لاته"])
-
-        self.supabase.offline.set()
-        database.rename_product(2, "لاته سرد")
-        database.update_product_price(2, 145000)
-        database.update_product_category(2, "قهوه سرد")
-        second = self.photo("blue")
-        database.update_product_photo(2, second)
-        database.delete_product(1)
-        database.open_cashier_session()
-        order = database.save_order(
-            database.get_open_cashier_session(), 145000,
-            [{"product_id": 2, "price": 145000, "quantity": 1}], payment_method="cash",
-        )
-        self.assertGreater(order, 0)
-        with self.assertRaises(URLError):
-            publisher.publish(lambda: None)
-        self.assertEqual(self.supabase.products, old_menu)
-
-        self.supabase.offline.clear()
-        self.supabase.fail_snapshot = True
-        with self.assertRaises(HTTPError):
-            publisher.publish(lambda: None)
-        self.assertEqual(self.supabase.products, old_menu)
-        self.assertEqual(self.supabase.photos[second[0] + ".jpg"], second[1])
-
-        self.supabase.fail_snapshot = False
-        # Restart after storage wrote the file but before the catalog acknowledged it.
-        self.assertTrue(self.publisher().publish(lambda: None))
-        self.assertEqual(self.supabase.products, [
-            {"id": 2, "name": "لاته سرد", "price": 145000, "category": "قهوه سرد",
-             "available": True, "photo": second[0]},
-        ])
-        backup = self.root / "backup.db"
-        database.backup_database(backup)
-        with sqlite3.connect(backup) as connection:
-            self.assertEqual(
-                connection.execute("SELECT digest, jpeg FROM product_photos").fetchone(),
-                second,
-            )
+    def test_atomic_publish_uses_public_fields_only_and_preserves_sales(self):
+        database.add_products("لاته", 123000, "قهوه گرم", self.photo("red"))
+        database.add_products("غیرفعال", 9000, "سایر")
         database.delete_product(2)
-        self.assertTrue(publisher.publish(lambda: None))
-        self.assertEqual(self.supabase.products, [])
-
-    def test_renaming_does_not_change_receipt_history(self):
         database.open_cashier_session()
-        order = database.save_order(
-            database.get_open_cashier_session(), 5000,
-            [{"product_id": 1, "price": 5000, "quantity": 1}], payment_method="cash",
+        sale = database.save_order(
+            database.get_open_cashier_session(), 123000,
+            [{"product_id": 1, "price": 123000, "quantity": 1}], payment_method="cash",
         )
-        with sqlite3.connect(self.root / "cafe.db") as connection:
-            connection.execute("ALTER TABLE order_items DROP COLUMN product_name")
-        database.initialize_database()
-        database.rename_product(1, "Renamed item")
-        self.assertEqual(database.get_order_items(order), [("Old item", 1, 5000)])
-        self.assertEqual(database.get_direct_sale_receipt(order)["items"], [("Old item", 1, 5000)])
-        second_order = database.save_order(
-            database.get_open_cashier_session(), 5000,
-            [{"product_id": 1, "price": 5000, "quantity": 1}], payment_method="cash",
-        )
-        database.rename_product(1, "Third name")
-        self.assertEqual(database.get_order_items(second_order), [("Renamed item", 1, 5000)])
+        self.github.offline = True
+        database.rename_product(1, "لاته سرد")
+        database.update_product_category(1, "قهوه سرد")
+        database.update_product_price(1, 145000)
+        database.update_product_photo(1, self.photo("blue"))
+        revision, files = self.catalog.refresh()
+        with self.assertRaises(URLError):
+            self.publisher.publish(files)
+        self.assertEqual(self.github.publishes, 0)
+        self.assertEqual(database.get_order_items(sale), [("لاته", 1, 123000)])
+        self.github.offline = False
+        self.github.conflict = True
+        with self.assertRaises(HTTPError):
+            self.publisher.publish(files)
+        self.assertEqual(self.github.tree[sync.MANIFEST], "old")
+        self.github.conflict = False
+        self.assertTrue(self.publisher.publish(files))
+        self.assertEqual(self.github.tree["index.html"], "protected")
+        published = json.loads(self.github.blobs[self.github.tree[sync.MANIFEST]])
+        self.assertEqual(published["revision"], revision)
+        product = published["products"][0]
+        self.assertEqual(len(published["products"]), 1)
+        self.assertEqual(set(product), {"id", "name", "price", "category", "photo"})
+        self.assertEqual((product["name"], product["price"], product["category"]), ("لاته سرد", 145000, "قهوه سرد"))
+        for suffix, max_width in (("", 640), ("-384", 384)):
+            name = f"catalog/photos/{product['photo']}{suffix}.webp"
+            with Image.open(BytesIO(self.github.blobs[self.github.tree[name]])) as image:
+                self.assertEqual(image.format, "WEBP")
+                self.assertLessEqual(max(image.size), max_width)
+        self.assertFalse(self.publisher.is_live(revision))
+        self.github.live_revision = revision
+        self.assertTrue(self.publisher.is_live(revision))
+        self.assertEqual(sync.LocalCatalog().refresh(), (revision, files))
+        self.assertTrue(self.publisher.publish(files))
+        self.assertEqual(self.github.publishes, 1)
+        database.delete_product(1)
+        self.assertTrue(self.publisher.publish(self.catalog.refresh()[1]))
+        self.assertEqual(json.loads(self.github.blobs[self.github.tree[sync.MANIFEST]])["products"], [])
 
-    def test_background_worker_retries_when_connection_returns(self):
-        self.supabase.offline.set()
-        with patch.object(menu_sync, "load_menu_config", return_value=self.config), \
-             patch.object(menu_sync.MenuSync, "read_password", return_value="fake-test-password"), \
-             patch.object(menu_sync, "build_opener", return_value=self.supabase):
-            sync = menu_sync.MenuSync()
-        self.addCleanup(sync.stop)
-        self.wait_for(lambda: "محفوظ" in sync.get_status())
-        database.update_product_price(1, 25000)
-        self.supabase.offline.clear()
-        self.wait_for(lambda: sync.get_status() == menu_sync.SYNCED)
-        self.assertEqual(self.supabase.products[0]["price"], 25000)
-        self.assertEqual(sync.url, self.config.public_url)
+    def test_only_allowlisted_paths_and_explicit_preview_opt_in(self):
+        with self.assertRaises(sync.CatalogError):
+            self.publisher.publish({sync.MANIFEST: b"{}", "cafe.db": b"private"})
+        with patch.object(sync, "get_database_path", return_value=self.db):
+            self.assertFalse(sync.preview_enabled())
+            (self.root / "menu-sync.json").write_text("{}", encoding="utf-8")
+            self.assertFalse(sync.preview_enabled())
+            (self.root / "menu-preview.json").write_text('{"publish_sample_catalog":true}', encoding="utf-8")
+            self.assertTrue(sync.preview_enabled())
+        with self.assertRaises(ValueError):
+            sync.checked_token("ghp_example_classic_token")
 
-    def test_configuration_accepts_pages_subpath_and_rejects_secret_key(self):
-        settings = vars(self.config).copy()
-        path = self.root / "menu-sync.json"
-        path.write_text(json.dumps(settings), encoding="utf-8")
-        with patch.object(menu_sync, "get_database_path", return_value=self.root / "cafe.db"):
-            self.assertEqual(menu_sync.load_menu_config(), self.config)
-            settings["publishable_key"] = "sb_secret_should_never_be_used"
-            path.write_text(json.dumps(settings), encoding="utf-8")
-            with self.assertRaises(ValueError):
-                menu_sync.load_menu_config()
+    def test_pages_batch_limit_uses_last_remote_commit(self):
+        from datetime import datetime, timezone
 
-    def wait_for(self, predicate):
-        until = monotonic() + 15
+        database.add_products("چای", 75000)
+        _, files = self.catalog.refresh()
+        original = self.github.request
+        def with_recent_commit(method, url, **kwargs):
+            response = original(method, url, **kwargs)
+            if method == "GET" and "/git/commits/" in url:
+                response.update(message=sync.COMMIT_MESSAGE,
+                                committer={"date": datetime.now(timezone.utc).isoformat()})
+            return response
+        self.publisher.request = with_recent_commit
+        with self.assertRaises(sync.PublicationDeferred):
+            self.publisher.publish(files)
+        self.assertEqual(self.github.publishes, 0)
+        self.assertEqual(self.github.blobs, {})
+
+    def test_worker_automatically_retries_and_distinguishes_pages(self):
+        database.add_products("چای", 75000, "چای و دمنوش")
+        self.github.offline = True
+        with patch.object(sync, "preview_enabled", return_value=False):
+            service = sync.MenuSync()
+        thread = Thread(target=service.run, args=(self.publisher,), daemon=True)
+        def cleanup():
+            service.stop()
+            thread.join(2)
+        self.addCleanup(cleanup)
+        thread.start()
+        self.wait_for(lambda: service.get_status() == sync.RETRYING)
+        self.github.offline = False
+        database.update_product_price(1, 85000)
+        revision, _ = self.catalog.refresh()
+        self.wait_for(lambda: service.get_status() == sync.PENDING_DEPLOY)
+        self.github.live_revision = revision
+        self.wait_for(lambda: service.get_status() == sync.SYNCED)
+
+    def wait_for(self, condition):
+        until = monotonic() + 22
         while monotonic() < until:
-            if predicate():
+            if condition():
                 return
             sleep(0.05)
-        self.fail("Timed out waiting for menu sync")
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.fail("Timed out waiting for sync")

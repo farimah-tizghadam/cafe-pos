@@ -1,51 +1,81 @@
-# cafe-pos
-this is an ofline application for managing the cafe's orders and finanses
+# CafePOS · GitHub-only menu preview
 
-## Online menu
+This development branch publishes sample menu changes to:
+https://cafemasir.github.io/menu-preview/
 
-The online menu publishes active products from the local CafePOS database. CafePOS
-continues running offline and retries pending changes in the background whenever
-the app is open. The public site serves the last complete menu from cloud storage.
+The app is pinned to `cafemasir/menu-preview` and its `preview-pages` branch.
+The test website is public. Use fictional products, prices, and photos in a
+separate test installation throughout this pilot.
 
-### For café staff
+## Windows setup
 
-- Open **مدیریت محصولات**. Add a product with an optional photo, or select an
-  existing product to rename it, change its price or category, replace its photo,
-  or deactivate it. Saving a change updates the local POS immediately.
-- Open **منوی آنلاین** to see the publication status, open the public website,
-  or save the printable QR PNG. Print it after the live menu has been verified
-  on a phone. Menu edits keep using the same QR code while the URL stays the same.
-- Product photos added through CafePOS are included in normal SQLite backups.
-  Restoring a backup restores its menu and publishes it when CafePOS is online.
-  Receipt history retains the names recorded for completed sales after menu edits.
+1. Download the **github-menu-sync-preview** branch of CafePOS. Extract it to a
+   new writable folder such as `Documents\CafePOS-GitHub-Preview`. Leave your
+   existing POS installation and its database in place. Do not copy its database,
+   backups, or previous cloud configuration into the preview folder.
+2. Open PowerShell in the new folder. Install Python 3.10 or later with Tcl/Tk
+   support. Create an isolated environment and install the dependencies:
 
-### One-time installation
+   ```powershell
+   py -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
 
-1. Keep the café's existing `cafe.db` alongside the app or executable. Make a
-   backup before upgrading. The source ZIP contains no café database.
-2. On Windows with Python 3.9 or newer, run
-   `py -m pip install -r requirements.txt` and `py gui.py`.
-   To build Windows executables, install PyInstaller and use the existing
-   `CafePOS.spec` and `CafePOSRestore.spec`. Place the restore executable beside
-   the POS executable, as in the original installation.
-3. Follow the website README to provision Supabase and deploy GitHub Pages.
-   Copy `menu-sync.example.json` to `menu-sync.json` beside the café database.
-   Fill in the deployed public URL, Supabase project URL, publishable key
-   and dedicated publisher email. The publishable key is public. Keep all
-   Supabase secret and service-role keys out of the POS and website.
-4. Start CafePOS under the Windows account used day to day. In **منوی آنلاین**,
-   choose **تنظیم رمز حساب انتشار** and enter the dedicated account password
-   once. CafePOS stores it in Windows Credential Manager for that Windows user.
-   To rotate it, update the dedicated user in Supabase and enter the new
-   password in this same dialog.
-5. Check **منوی آنلاین** for a successful first publication from the café's
-   actual database. An empty database publishes an empty menu. Use one CafePOS
-   installation as the publisher and avoid starting two publishing instances.
-   The app checks for edits every five seconds and retries with a delay of up
-   to one minute if publication fails.
-6. Open the live menu on a phone. Then use **ذخیره کد QR** to export the
-   printable PNG. Keep the canonical HTTPS URL stable after printing.
+3. While signed into GitHub as the `cafemasir` repository owner, create an expiring
+   [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new).
+   Set **Resource owner** to `cafemasir`, **Repository access** to **Only select
+   repositories**, select **menu-preview**, then grant **Contents: Read and write**.
+   GitHub adds read access to Metadata automatically. The app does not need
+   workflow, Pages administration, or account-wide permissions. Use the owner
+   account because GitHub limits fine-grained tokens for repository collaborators.
+4. Enable publishing explicitly in the test folder and start the app:
 
-Café staff manage products and photos in CafePOS after this one-time setup.
+   ```powershell
+   Copy-Item menu-preview.example.json menu-preview.json
+   .\.venv\Scripts\python.exe gui.py
+   ```
 
-Run the menu and database regression tests with `py -m unittest discover -s tests -v`.
+   CafePOS creates a fresh `cafe.db` there. Add a few fictional products and
+   photos before entering a token. An empty active catalog publishes an empty
+   menu. The preview's sample data is replaceable.
+5. Open **منوی آنلاین → تنظیم توکن GitHub**. Paste the token in the masked
+   dialog. CafePOS saves it in Windows Credential Manager under the current
+   Windows account. Clear the clipboard after pasting. When the token expires,
+   replace it in the same dialog. Keep it out of chat, JSON, and Git.
+6. Wait for **منوی آزمایشی در سایت به‌روز است**. Open the preview on your
+   phone. Test by disconnecting the POS, changing a fictional product's name,
+   category, price or photo, and reconnecting with CafePOS running. Confirm the
+   old menu stays visible until Pages serves the new revision. Then deactivate
+   a sample product and confirm it disappears after the next publication.
+
+## What the status means
+
+- **تغییرات محلی محفوظ است** — SQLite has saved the edit and the publisher
+  is waiting for connectivity, retry, or the next publishing window.
+- **در GitHub ذخیره شد؛ در انتظار انتشار سایت** — a complete catalog is in
+  GitHub. Public Pages deployment is still pending.
+- **منوی آزمایشی در سایت به‌روز است** — the app read the current revision
+  from public Pages.
+
+The worker coalesces edits and spaces its commits by six minutes to respect the
+GitHub Pages branch publishing limits. Pages can take additional minutes to
+serve a new revision. The last deployed menu remains visible when the POS is
+off. The worker runs while CafePOS is open and recovers the desired catalog
+from SQLite after restart. Use one publishing POS instance for this preview.
+
+The only payload is the active public catalog (product ID, name, price, category
+and photo reference) with two compressed WebP sizes per image. Inventory status
+is represented by omission when products are deactivated. Sales, receipts,
+cashier data, the database itself, and credentials are never included in the
+publishing payload. The app keeps previous photo URLs available for visitors
+with cached pages. Public sample catalogs and photos can remain in Git history.
+
+To suspend publishing, close the test app, remove `menu-preview.json`, and
+reopen it. The test database is retained. Revoke an unused GitHub token from
+GitHub settings. Windows printing remains part of the original POS.
+
+## Local regression tests
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```

@@ -1,32 +1,48 @@
+import base64
 import json
 import logging
 import re
-from dataclasses import dataclass
-from time import monotonic
 from contextlib import closing
+from datetime import datetime
+from hashlib import sha1, sha256
+from io import BytesIO
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
-from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from time import monotonic, time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from PIL import Image
 
 from database import connect, get_database_path
 
 
-WAITING_FOR_PASSWORD = "برای همگام‌سازی، رمز حساب انتشار را وارد کنید."
-SYNCED = "منوی آنلاین به‌روز است"
+REPOSITORY = "cafemasir/menu-preview"
+BRANCH = "preview-pages"
+PUBLIC_URL = "https://cafemasir.github.io/menu-preview/"
+MANIFEST = "catalog/menu.json"
+API = "https://api.github.com/repos/" + REPOSITORY
+SYNCED = "منوی آزمایشی در سایت به‌روز است."
+PENDING_DEPLOY = "در GitHub ذخیره شد؛ در انتظار انتشار سایت."
+RETRYING = "تغییرات محلی محفوظ است؛ تلاش دوباره برای ارسال."
+CREDENTIAL_SERVICE = "CafePOS GitHub preview " + REPOSITORY
+CREDENTIAL_ACCOUNT = "publisher"
+COMMIT_MESSAGE = "Update CafePOS sample menu"
+PUBLISH_INTERVAL = 360
 
 
-@dataclass(frozen=True)
-class MenuConfig:
-    public_url: str
-    supabase_url: str
-    publishable_key: str
-    publisher_email: str
-
-
-class MissingPassword(Exception):
+class MissingToken(Exception):
     pass
+
+
+class CatalogError(Exception):
+    pass
+
+
+class PublicationDeferred(Exception):
+    def __init__(self, seconds):
+        self.seconds = seconds
 
 
 class RejectRedirects(HTTPRedirectHandler):
@@ -34,113 +50,58 @@ class RejectRedirects(HTTPRedirectHandler):
         return None
 
 
-def load_menu_config():
-    path = get_database_path().with_name("menu-sync.json")
+def preview_enabled():
+    # A distinct file prevents old Supabase settings from enabling public preview publishing.
+    path = get_database_path().with_name("menu-preview.json")
     if not path.exists():
-        return None
+        return False
     settings = json.loads(path.read_text(encoding="utf-8-sig"))
-    public_url = settings["public_url"].strip()
-    parts = urlsplit(public_url)
-    if (
-        parts.scheme != "https"
-        or not parts.hostname
-        or parts.username is not None
-        or parts.password is not None
-        or parts.query
-        or parts.fragment
-        or parts.port not in (None, 443)
-    ):
-        raise ValueError("آدرس عمومی منو باید یک نشانی HTTPS باشد.")
-
-    supabase_url = settings["supabase_url"].strip().rstrip("/")
-    if not re.fullmatch(r"https://[a-z0-9]+\.supabase\.co", supabase_url):
-        raise ValueError("آدرس پروژه Supabase نامعتبر است.")
-    key = settings["publishable_key"].strip()
-    if not re.fullmatch(r"sb_publishable_[a-zA-Z0-9_-]+", key):
-        raise ValueError("کلید عمومی Supabase نامعتبر است.")
-    email = settings["publisher_email"].strip()
-    if "@" not in email or any(char.isspace() for char in email):
-        raise ValueError("ایمیل حساب انتشار نامعتبر است.")
-    return MenuConfig(public_url, supabase_url, key, email)
+    if settings != {"publish_sample_catalog": True}:
+        raise ValueError("Invalid preview configuration")
+    return True
 
 
 def credential_vault():
-    # Explicitly use Windows Credential Manager for the Windows POS installer.
     from keyring.backends.Windows import WinVaultKeyring
     return WinVaultKeyring()
 
 
-def credential_service(config):
-    return "CafePOS digital menu " + config.supabase_url
+def read_token():
+    return credential_vault().get_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
 
 
-class MenuPublisher:
-    def __init__(self, config, read_password):
-        self.config = config
-        self.read_password = read_password
-        self.opener = build_opener(RejectRedirects())
-        self.last_published = None
-        self.uploaded_photos = set()
-        self.access_token = None
-        self.token_expiry = 0
+def checked_token(token):
+    if not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", token):
+        raise ValueError("توکن باید از نوع Fine-grained GitHub باشد.")
+    return token
 
-    def request(self, method, path, *, data=None, headers=None, authenticated=True):
-        request_headers = {"apikey": self.config.publishable_key, **(headers or {})}
-        if authenticated:
-            self.authenticate()
-            request_headers["Authorization"] = "Bearer " + self.access_token
 
-        request = Request(
-            self.config.supabase_url + path,
-            data=data,
-            headers=request_headers,
-            method=method,
-        )
-        try:
-            with self.opener.open(request, timeout=10) as response:
-                return response.read()
-        except HTTPError as error:
-            if authenticated and error.code == 401:
-                self.access_token = None
-            raise
+def canonical_json(data):
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
-    def authenticate(self):
-        if self.access_token and monotonic() < self.token_expiry:
-            return
-        password = self.read_password()
-        if not password:
-            raise MissingPassword()
-        data = json.dumps({"email": self.config.publisher_email, "password": password})
-        session = json.loads(self.request(
-            "POST", "/auth/v1/token?grant_type=password", data=data.encode(),
-            headers={"Content-Type": "application/json"}, authenticated=False,
-        ))
-        self.access_token = session["access_token"]
-        self.token_expiry = monotonic() + max(0, int(session["expires_in"]) - 60)
 
-    def upload_photo(self, digest, data):
-        path = "/cafe-menu-photos/" + digest + ".jpg"
-        try:
-            self.request("POST", "/storage/v1/object" + path, data=data, headers={
-                "Content-Type": "image/jpeg",
-                "Cache-Control": "max-age=31536000",
-                "x-upsert": "false",
-            })
-        except HTTPError as error:
-            if error.code not in (400, 409):
-                raise
-            with error:
-                try:
-                    detail = json.load(error)
-                except ValueError:
-                    raise error
-                if (detail.get("error") not in ("Duplicate", "Resource already exists", "The resource already exists")
-                        and detail.get("code") not in ("Duplicate", "ResourceAlreadyExists")):
-                    raise error
-            # A previous attempt or POS restart can encounter an immutable JPEG.
-            self.request("HEAD", "/storage/v1/object/public" + path, authenticated=False)
+def webp_photos(jpeg):
+    with Image.open(BytesIO(jpeg)) as source:
+        if source.width * source.height > 25_000_000:
+            raise CatalogError("ابعاد عکس محصول بیش از حد بزرگ است.")
+        image = source.convert("RGB")
+    result = []
+    for width, quality in ((640, 76), (384, 72)):
+        resized = image.copy()
+        resized.thumbnail((width, width), Image.Resampling.LANCZOS)
+        output = BytesIO()
+        resized.save(output, "WEBP", quality=quality, method=4)
+        result.append(output.getvalue())
+    return result
 
-    def publish(self, on_pending, should_stop=lambda: False):
+
+class LocalCatalog:
+    def __init__(self):
+        self.rows = None
+        self.snapshot = None
+        self.photos = {}
+
+    def refresh(self):
         with closing(connect()) as connection:
             connection.execute("BEGIN")
             rows = connection.execute("""
@@ -150,98 +111,211 @@ class MenuPublisher:
                 WHERE p.is_active = 1
                 ORDER BY p.id
             """).fetchall()
-            if rows == self.last_published:
-                return False
-
-            photos = {}
-            products = []
-            for product_id, name, price, category, digest in rows:
-                products.append({
-                    "id": product_id,
-                    "name": name,
-                    "price": price,
-                    "category": category or "سایر",
-                    "available": True,
-                    "photo": digest,
-                })
-                if digest and digest not in self.uploaded_photos and digest not in photos:
-                    photos[digest] = connection.execute(
+            if rows == self.rows:
+                return self.snapshot
+            source_photos = {}
+            for product_id, _, _, _, digest in rows:
+                if digest and digest not in self.photos and digest not in source_photos:
+                    source_photos[digest] = connection.execute(
                         "SELECT jpeg FROM product_photos WHERE product_id = ?", (product_id,)
                     ).fetchone()[0]
 
-        on_pending()
-        for digest, data in photos.items():
+        photos = {}
+        files = {}
+        products = []
+        for product_id, name, price, category, digest in rows:
+            if not (isinstance(name, str) and name.strip() and isinstance(price, int)
+                    and 0 <= price <= 9_007_199_254_740_991):
+                raise CatalogError("نام یا قیمت یکی از محصولات قابل انتشار نیست.")
+            photo_name = None
+            if digest:
+                if digest not in photos:
+                    photos[digest] = self.photos.get(digest) or webp_photos(source_photos[digest])
+                large, small = photos[digest]
+                photo_name = sha256(large + small).hexdigest()
+                files[f"catalog/photos/{photo_name}.webp"] = large
+                files[f"catalog/photos/{photo_name}-384.webp"] = small
+            products.append({
+                "id": product_id, "name": name, "price": price,
+                "category": category.strip() if category and category.strip() else "سایر",
+                "photo": photo_name,
+            })
+        revision = sha256(canonical_json(products)).hexdigest()
+        files[MANIFEST] = canonical_json({"schema": 1, "revision": revision, "products": products})
+        if len(files[MANIFEST]) > 512 * 1024:
+            raise CatalogError("حجم فهرست محصولات بیش از حد بزرگ است.")
+        self.rows, self.photos, self.snapshot = rows, photos, (revision, files)
+        return self.snapshot
+
+
+class MenuPublisher:
+    def __init__(self, token_reader=read_token):
+        self.token_reader = token_reader
+        self.opener = build_opener(RejectRedirects())
+
+    def request(self, method, url, *, token=None, data=None, headers=None):
+        request_headers = {"User-Agent": "CafePOS-menu-preview", **(headers or {})}
+        if token:
+            request_headers["Authorization"] = "Bearer " + token
+            request_headers["Accept"] = "application/vnd.github+json"
+            request_headers["X-GitHub-Api-Version"] = "2022-11-28"
+        body = None
+        if data is not None:
+            request_headers["Content-Type"] = "application/json"
+            body = canonical_json(data)
+        request = Request(url, data=body, headers=request_headers, method=method)
+        with self.opener.open(request, timeout=10) as response:
+            return json.loads(response.read(2 * 1024 * 1024 + 1))
+
+    def publish(self, files, should_stop=lambda: False):
+        if MANIFEST not in files or any(path != MANIFEST and not re.fullmatch(
+            r"catalog/photos/[a-f0-9]{64}(?:-384)?\.webp", path
+        ) for path in files):
+            raise CatalogError("مسیر انتشار منو نامعتبر است.")
+        token = self.token_reader()
+        if not token:
+            raise MissingToken()
+
+        def git(method, route, data=None):
+            return self.request(method, API + "/git/" + route, token=token, data=data)
+
+        head = git("GET", "ref/heads/" + BRANCH)["object"]["sha"]
+        base_commit = git("GET", "commits/" + head)
+        base_tree = base_commit["tree"]["sha"]
+        listing = git("GET", "trees/" + base_tree + "?recursive=1")
+        if listing["truncated"]:
+            raise CatalogError("فهرست فایل‌های مخزن کامل نیست.")
+        remote = {entry["path"]: entry["sha"] for entry in listing["tree"] if entry["type"] == "blob"}
+        if MANIFEST not in remote:
+            raise CatalogError("سایت آزمایشی برای همگام‌سازی آماده نیست.")
+
+        changed = {}
+        # Keep previous photo URLs valid for visitors who still have an older menu cached.
+        for path, body in files.items():
+            digest = sha1(f"blob {len(body)}\0".encode("ascii") + body).hexdigest()
+            if remote.get(path) != digest:
+                changed[path] = body
+        if not changed:
+            return True
+
+        # Following a previous publisher commit, batch edits across restarts as well.
+        if base_commit.get("message") == COMMIT_MESSAGE:
+            date = datetime.fromisoformat(base_commit["committer"]["date"].replace("Z", "+00:00"))
+            remaining = PUBLISH_INTERVAL - (time() - date.timestamp())
+            if remaining > 0:
+                raise PublicationDeferred(int(remaining) + 1)
+
+        entries = []
+        for path, body in changed.items():
             if should_stop():
                 return False
-            self.upload_photo(digest, data)
-            self.uploaded_photos.add(digest)
+            result = git("POST", "blobs", {
+                "content": base64.b64encode(body).decode("ascii"), "encoding": "base64",
+            })
+            entries.append({"path": path, "mode": "100644", "type": "blob", "sha": result["sha"]})
 
         if should_stop():
             return False
-        snapshot = json.dumps({"id": 1, "products": products}, ensure_ascii=False).encode("utf-8")
-        self.request("POST", "/rest/v1/cafe_menu?on_conflict=id", data=snapshot, headers={
-            "Content-Type": "application/json",
-            "Prefer": "resolution=merge-duplicates,return=minimal",
-        })
-        self.last_published = rows
+        tree = git("POST", "trees", {"base_tree": base_tree, "tree": entries})["sha"]
+        commit = git("POST", "commits", {
+            "message": COMMIT_MESSAGE, "tree": tree, "parents": [head],
+        })["sha"]
+        if should_stop():
+            return False
+        git("PATCH", "refs/heads/" + BRANCH, {"sha": commit, "force": False})
         return True
+
+    def is_live(self, revision):
+        # Pages requests never receive the GitHub credential.
+        query = urlencode({"revision": revision, "check": int(time() // 15)})
+        payload = self.request("GET", PUBLIC_URL + MANIFEST + "?" + query,
+                               headers={"Cache-Control": "no-cache"})
+        return payload.get("schema") == 1 and payload.get("revision") == revision
 
 
 class MenuSync:
     def __init__(self):
         self.url = None
-        self.status = "همگام‌سازی منو تنظیم نشده است"
+        self.status = "همگام‌سازی آزمایشی غیرفعال است."
         self.updates = SimpleQueue()
         self.stop_event = Event()
         self.wake_event = Event()
-        self.config = None
         try:
-            self.config = load_menu_config()
-        except (OSError, ValueError, KeyError, AttributeError, TypeError):
-            self.status = "تنظیمات همگام‌سازی منو نامعتبر است"
+            enabled = preview_enabled()
+        except (OSError, ValueError):
+            self.status = "تنظیمات همگام‌سازی آزمایشی نامعتبر است."
             return
-        if self.config is not None:
-            self.url = self.config.public_url
-            self.status = "در انتظار انتشار منو"
-            self.publisher = MenuPublisher(self.config, self.read_password)
-            Thread(target=self.run, args=(self.publisher,), daemon=True).start()
+        if enabled:
+            self.url = PUBLIC_URL
+            self.status = "در انتظار بررسی منوی آزمایشی."
+            Thread(target=self.run, args=(MenuPublisher(),), daemon=True).start()
 
-    def read_password(self):
-        return credential_vault().get_password(
-            credential_service(self.config), self.config.publisher_email
-        )
-
-    def save_password(self, password):
+    def save_token(self, token):
         credential_vault().set_password(
-            credential_service(self.config), self.config.publisher_email, password
+            CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT, checked_token(token.strip())
         )
         self.wake_event.set()
 
     def run(self, publisher):
-        retry_delay = 5
+        catalog = LocalCatalog()
+        pushed = live = None
+        next_check = 0
+        missing_since = 0
+        delay = 5
         while not self.stop_event.is_set():
             if self.wake_event.is_set():
                 self.wake_event.clear()
-                publisher.access_token = None
-                publisher.last_published = None
+                pushed = live = None
             try:
-                if publisher.publish(
-                    lambda: self.updates.put("در حال انتشار منو…"),
-                    self.stop_event.is_set,
-                ):
-                    self.updates.put(SYNCED)
-                retry_delay = 5
-            except MissingPassword:
-                self.updates.put(WAITING_FOR_PASSWORD)
-                retry_delay = 30
+                revision, files = catalog.refresh()
+                if pushed != revision:
+                    self.updates.put("در حال ارسال منوی آزمایشی به GitHub…")
+                    if not publisher.publish(files, self.stop_event.is_set):
+                        break
+                    pushed, live = revision, None
+                    missing_since = monotonic()
+                    next_check = 0
+                    self.updates.put(PENDING_DEPLOY)
+                if live != revision and monotonic() >= next_check:
+                    next_check = monotonic() + 15
+                    try:
+                        if publisher.is_live(revision):
+                            live = revision
+                            self.updates.put(SYNCED)
+                        elif monotonic() - missing_since > 600:
+                            self.updates.put("ارسال شد؛ انتشار سایت طول کشیده است. GitHub Pages را بررسی کنید.")
+                    except (URLError, OSError, ValueError) as error:
+                        if isinstance(error, HTTPError):
+                            error.close()
+                        self.updates.put("ارسال شد؛ بررسی انتشار سایت ممکن نیست. تلاش دوباره ادامه دارد.")
+                delay = 5
+            except MissingToken:
+                self.updates.put("برای همگام‌سازی، توکن GitHub را وارد کنید.")
+                delay = 30
+            except PublicationDeferred as deferred:
+                self.updates.put("تغییرات محلی محفوظ است؛ در انتظار نوبت انتشار بعدی.")
+                delay = deferred.seconds
+            except CatalogError as error:
+                self.updates.put(str(error))
+                delay = 60
             except Exception as error:
                 logging.debug("Menu sync failed (%s)", type(error).__name__)
-                if isinstance(error, HTTPError) and error.code in (400, 401, 403):
-                    self.updates.put("انتشار ناموفق؛ تنظیمات یا دسترسی حساب انتشار را بررسی کنید.")
+                delay = min(delay * 2, 60)
+                if isinstance(error, HTTPError):
+                    retry_after = error.headers.get("Retry-After", "")
+                    reset = error.headers.get("X-RateLimit-Reset", "")
+                    if retry_after.isdecimal():
+                        delay = max(delay, int(retry_after))
+                    elif error.headers.get("X-RateLimit-Remaining") == "0" and reset.isdecimal():
+                        delay = max(delay, int(reset) - int(time()) + 1)
+                    if error.code in (401, 403, 404, 451) and delay <= 60:
+                        self.updates.put("دسترسی انتشار برقرار نیست؛ توکن و دسترسی GitHub را بررسی کنید.")
+                    else:
+                        self.updates.put(RETRYING)
+                    error.close()
                 else:
-                    self.updates.put("تغییرات محلی محفوظ است؛ تلاش دوباره برای انتشار")
-                retry_delay = min(retry_delay * 2, 60)
-            self.wake_event.wait(retry_delay)
+                    self.updates.put(RETRYING)
+            self.wake_event.wait(delay)
 
     def get_status(self):
         while True:
