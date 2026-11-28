@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $installer = Join-Path $repo 'dist\installer\CafePOS-1.1.0-Setup.exe'
-$python = Join-Path $repo '.venv\Scripts\python.exe'
+$python = Join-Path $repo 'build\windows-venv\Scripts\python.exe'
 $temp = Join-Path $env:RUNNER_TEMP ("CafePOS smoke " + [guid]::NewGuid().ToString('N'))
 $program = Join-Path $temp 'Program'
 $previousLocalAppData = $env:LOCALAPPDATA

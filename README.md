@@ -1,4 +1,6 @@
-# CafePOS · GitHub menu
+# CafePOS
+
+For the standalone installer, see the [Windows installation, backup and build guide](packaging/windows/README.md). The source-development instructions below use a different data location from the installer.
 
 CafePOS is the software brand. Each café runs its own installation folder,
 with its own local `cafe.db`, products, receipts, and publishing settings.

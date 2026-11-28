@@ -25,7 +25,7 @@ jobs:
         shell: pwsh
         run: ./packaging/windows/build.ps1
       - name: Source regression tests
-        run: .venv/Scripts/python.exe -m unittest discover -s tests -v
+        run: ./build/windows-venv/Scripts/python.exe -m unittest discover -s tests -v
       - name: Test installed app and data retention
         shell: pwsh
         run: ./packaging/windows/smoke-test.ps1

@@ -18,8 +18,8 @@ try {
         throw 'Install Inno Setup 6 or supply the full ISCC.exe path with -InnoCompiler.'
     }
     Invoke-Checked $Python @('-c', 'import struct, sys; assert sys.platform == "win32" and sys.version_info[:2] == (3, 13) and struct.calcsize("P") == 8, "Use 64-bit Windows Python 3.13"')
-    $venv = Join-Path (Get-Location) '.venv'
-    Invoke-Checked $Python @('-m', 'venv', $venv)
+    $venv = Join-Path (Get-Location) 'build/windows-venv'
+    Invoke-Checked $Python @('-m', 'venv', '--clear', $venv)
     $buildPython = Join-Path $venv 'Scripts\python.exe'
     Invoke-Checked $buildPython @('-m', 'pip', 'install', '-r', 'packaging/windows/requirements-build.txt')
     Invoke-Checked $buildPython @('-m', 'pip', 'check')
@@ -31,6 +31,7 @@ try {
         'gui.py'
     ))
     Invoke-Checked $buildPython ($common + @('--onefile', '--name', 'CafePOSRestore', 'restore_worker.py'))
+    Invoke-Checked $buildPython @('packaging/windows/collect-notices.py', 'dist/CafePOS/licenses')
     Invoke-Checked $InnoCompiler @('packaging\windows\CafePOS.iss')
     $installer = Get-Item 'dist\installer\CafePOS-1.1.0-Setup.exe'
     $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
