@@ -189,3 +189,7 @@ cython_debug/
 /menu-sync.json
 
 /menu-preview.json
+
+/database_backups/
+/menu-production.json
+/menu.json

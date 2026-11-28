@@ -18,17 +18,17 @@ from PIL import Image
 from database import connect, get_database_path
 
 
-REPOSITORY = "cafemasir/menu-preview"
-BRANCH = "preview-pages"
-PUBLIC_URL = "https://cafemasir.github.io/menu-preview/"
+REPOSITORY = "cafemasir/cafemasir.github.io"
+BRANCH = "production-pages"
+PUBLIC_URL = "https://cafemasir.github.io/"
 MANIFEST = "catalog/menu.json"
 API = "https://api.github.com/repos/" + REPOSITORY
-SYNCED = "منوی آزمایشی در سایت به‌روز است."
+SYNCED = "منوی آنلاین در سایت به‌روز است."
 PENDING_DEPLOY = "در GitHub ذخیره شد؛ در انتظار انتشار سایت."
 RETRYING = "تغییرات محلی محفوظ است؛ تلاش دوباره برای ارسال."
-CREDENTIAL_SERVICE = "CafePOS GitHub preview " + REPOSITORY
+CREDENTIAL_SERVICE = "CafePOS GitHub production " + REPOSITORY
 CREDENTIAL_ACCOUNT = "publisher"
-COMMIT_MESSAGE = "Update CafePOS sample menu"
+COMMIT_MESSAGE = "Update CafePOS public menu"
 PUBLISH_INTERVAL = 360
 
 
@@ -50,14 +50,14 @@ class RejectRedirects(HTTPRedirectHandler):
         return None
 
 
-def preview_enabled():
-    # A distinct file prevents old Supabase settings from enabling public preview publishing.
-    path = get_database_path().with_name("menu-preview.json")
+def production_enabled():
+    # Legacy and preview settings cannot enable the production publisher.
+    path = get_database_path().with_name("menu-production.json")
     if not path.exists():
         return False
     settings = json.loads(path.read_text(encoding="utf-8-sig"))
-    if settings != {"publish_sample_catalog": True}:
-        raise ValueError("Invalid preview configuration")
+    if settings != {"enable_publishing": True}:
+        raise ValueError("Invalid production menu configuration")
     return True
 
 
@@ -154,7 +154,7 @@ class MenuPublisher:
         self.opener = build_opener(RejectRedirects())
 
     def request(self, method, url, *, token=None, data=None, headers=None):
-        request_headers = {"User-Agent": "CafePOS-menu-preview", **(headers or {})}
+        request_headers = {"User-Agent": "CafePOS-public-menu", **(headers or {})}
         if token:
             request_headers["Authorization"] = "Bearer " + token
             request_headers["Accept"] = "application/vnd.github+json"
@@ -187,7 +187,7 @@ class MenuPublisher:
             raise CatalogError("فهرست فایل‌های مخزن کامل نیست.")
         remote = {entry["path"]: entry["sha"] for entry in listing["tree"] if entry["type"] == "blob"}
         if MANIFEST not in remote:
-            raise CatalogError("سایت آزمایشی برای همگام‌سازی آماده نیست.")
+            raise CatalogError("سایت عمومی برای همگام‌سازی آماده نیست.")
 
         changed = {}
         # Keep previous photo URLs valid for visitors who still have an older menu cached.
@@ -236,18 +236,18 @@ class MenuPublisher:
 class MenuSync:
     def __init__(self):
         self.url = None
-        self.status = "همگام‌سازی آزمایشی غیرفعال است."
+        self.status = "همگام‌سازی منوی آنلاین غیرفعال است."
         self.updates = SimpleQueue()
         self.stop_event = Event()
         self.wake_event = Event()
         try:
-            enabled = preview_enabled()
+            enabled = production_enabled()
         except (OSError, ValueError):
-            self.status = "تنظیمات همگام‌سازی آزمایشی نامعتبر است."
+            self.status = "تنظیمات همگام‌سازی منوی آنلاین نامعتبر است."
             return
         if enabled:
             self.url = PUBLIC_URL
-            self.status = "در انتظار بررسی منوی آزمایشی."
+            self.status = "در انتظار بررسی منوی آنلاین."
             Thread(target=self.run, args=(MenuPublisher(),), daemon=True).start()
 
     def save_token(self, token):
@@ -269,7 +269,7 @@ class MenuSync:
             try:
                 revision, files = catalog.refresh()
                 if pushed != revision:
-                    self.updates.put("در حال ارسال منوی آزمایشی به GitHub…")
+                    self.updates.put("در حال ارسال منوی آنلاین به GitHub…")
                     if not publisher.publish(files, self.stop_event.is_set):
                         break
                     pushed, live = revision, None

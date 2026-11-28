@@ -1,3 +1,4 @@
+import sqlite3
 import os
 import sys
 import subprocess
@@ -1412,8 +1413,18 @@ class CafePOS:
         
 
 if __name__ == "__main__":
-    initialize_database()
-    
     root = tk.Tk()
+    root.withdraw()
+    try:
+        initialize_database()
+    except (OSError, ValueError, sqlite3.Error) as error:
+        messagebox.showerror(
+            "ارتقای پایگاه داده ناموفق بود",
+            f"صندوق باز نشد. پرونده‌ها را بررسی کنید.\n{error}",
+            parent=root,
+        )
+        root.destroy()
+        raise SystemExit(1)
+    root.deiconify()
     app = CafePOS(root)
     root.mainloop()

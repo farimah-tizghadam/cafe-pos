@@ -4,6 +4,7 @@ import tempfile
 import sys
 from pathlib import Path
 from contextlib import closing
+from contextvars import ContextVar
 from datetime import datetime
 
 
@@ -24,7 +25,36 @@ def get_product_images_path():
     return folder
 
 
+SCHEMA_VERSION = 1
+_migration_connection = ContextVar("migration_connection", default=None)
+
+
+class MigrationConnection:
+    """Let existing schema helpers participate in the outer migration transaction."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def __getattr__(self, name):
+        return getattr(self.connection, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exception):
+        return False
+
+    def commit(self):
+        pass
+
+    def close(self):
+        pass
+
+
 def connect():
+    migration = _migration_connection.get()
+    if migration is not None:
+        return migration
     connection = sqlite3.connect(get_database_path())
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
@@ -2275,7 +2305,8 @@ def rename_product(product_id, name):
 
 def add_order_item_product_names():
     with closing(connect()) as connection, connection:
-        connection.execute("BEGIN IMMEDIATE")
+        if not connection.in_transaction:
+            connection.execute("BEGIN IMMEDIATE")
         columns = {row[1] for row in connection.execute("PRAGMA table_info(order_items)")}
         if "product_name" not in columns:
             connection.execute("ALTER TABLE order_items ADD COLUMN product_name TEXT")
@@ -2285,7 +2316,7 @@ def add_order_item_product_names():
             """)
 
 
-def initialize_database():
+def migrate_schema():
     create_products_table()
     add_category_to_products()
     add_image_path_to_products()
@@ -2309,3 +2340,57 @@ def initialize_database():
 
     create_cafe_settings_table()
     add_receipt_paper_width()
+
+
+def copy_database_snapshot(source_path, destination_path):
+    """Create a validated standalone copy, with no overwrite of existing files."""
+    source_path = Path(source_path).resolve(strict=True)
+    destination_path = Path(destination_path).resolve()
+    if destination_path.exists():
+        raise FileExistsError(destination_path)
+
+    fd, filename = tempfile.mkstemp(prefix=".cafe-copy-", suffix=".db", dir=destination_path.parent)
+    os.close(fd)
+    temporary = Path(filename)
+    try:
+        with closing(sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True)) as source:
+            with closing(sqlite3.connect(temporary)) as destination:
+                source.backup(destination)
+                if destination.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise ValueError("فایل پایگاه داده آسیب دیده است.")
+                # A standalone copy must work when moved without SQLite sidecar files.
+                destination.execute("PRAGMA journal_mode=DELETE").fetchone()
+        if os.name == "nt":
+            os.rename(temporary, destination_path)  # Windows rename fails if the target exists.
+        else:
+            os.link(temporary, destination_path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def initialize_database():
+    path = get_database_path()
+    existed = path.exists()
+    with closing(connect()) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version == SCHEMA_VERSION:
+            return
+        if version != 0:
+            raise ValueError("نسخه پایگاه داده با این نسخه صندوق سازگار نیست.")
+        if existed:
+            folder = path.parent / "database_backups"
+            folder.mkdir(exist_ok=True)
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            copy_database_snapshot(path, folder / f"cafe_before_migration_{timestamp}.db")
+        # BEGIN IMMEDIATE prevents other writers from changing data after this backup.
+        token = _migration_connection.set(MigrationConnection(connection))
+        try:
+            migrate_schema()
+            if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise ValueError("روابط داده‌های پایگاه داده ناسازگار است.")
+            if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError("یکپارچگی پایگاه داده تأیید نشد.")
+            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        finally:
+            _migration_connection.reset(token)

@@ -42,7 +42,7 @@ class GitHub:
         assert token == "test-token"
         path = url.removeprefix(sync.API + "/git/")
         if method == "GET":
-            if path == "ref/heads/preview-pages":
+            if path == "ref/heads/production-pages":
                 return {"object": {"sha": self.head}}
             if path == "commits/" + self.head:
                 return {"tree": {"sha": "base-tree"}}
@@ -62,7 +62,7 @@ class GitHub:
         if (method, path) == ("POST", "commits"):
             assert data["parents"] == [self.head]
             return {"sha": f"next-{self.publishes}"}
-        if (method, path) == ("PATCH", "refs/heads/preview-pages"):
+        if (method, path) == ("PATCH", "refs/heads/production-pages"):
             assert data["force"] is False
             if self.conflict:
                 raise HTTPError(url, 422, "Conflict", {}, BytesIO())
@@ -143,15 +143,17 @@ class MenuSyncTests(unittest.TestCase):
         self.assertTrue(self.publisher.publish(self.catalog.refresh()[1]))
         self.assertEqual(json.loads(self.github.blobs[self.github.tree[sync.MANIFEST]])["products"], [])
 
-    def test_only_allowlisted_paths_and_explicit_preview_opt_in(self):
+    def test_only_allowlisted_paths_and_explicit_production_opt_in(self):
         with self.assertRaises(sync.CatalogError):
             self.publisher.publish({sync.MANIFEST: b"{}", "cafe.db": b"private"})
         with patch.object(sync, "get_database_path", return_value=self.db):
-            self.assertFalse(sync.preview_enabled())
+            self.assertFalse(sync.production_enabled())
             (self.root / "menu-sync.json").write_text("{}", encoding="utf-8")
-            self.assertFalse(sync.preview_enabled())
+            self.assertFalse(sync.production_enabled())
             (self.root / "menu-preview.json").write_text('{"publish_sample_catalog":true}', encoding="utf-8")
-            self.assertTrue(sync.preview_enabled())
+            self.assertFalse(sync.production_enabled())
+            (self.root / "menu-production.json").write_text('{"enable_publishing":true}', encoding="utf-8")
+            self.assertTrue(sync.production_enabled())
         with self.assertRaises(ValueError):
             sync.checked_token("ghp_example_classic_token")
 
@@ -176,7 +178,7 @@ class MenuSyncTests(unittest.TestCase):
     def test_worker_automatically_retries_and_distinguishes_pages(self):
         database.add_products("چای", 75000, "چای و دمنوش")
         self.github.offline = True
-        with patch.object(sync, "preview_enabled", return_value=False):
+        with patch.object(sync, "production_enabled", return_value=False):
             service = sync.MenuSync()
         thread = Thread(target=service.run, args=(self.publisher,), daemon=True)
         def cleanup():
