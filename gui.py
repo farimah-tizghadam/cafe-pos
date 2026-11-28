@@ -4,13 +4,14 @@ import sys
 import subprocess
 import webbrowser
 
+import customtkinter as ctk
 import qrcode
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 
 from database import (
-    get_product,
+    get_products_with_categories,
     get_open_cashier_session,
     open_cashier_session,
     close_cashier_session,
@@ -41,14 +42,16 @@ from table_management import show_table_management
 from database import backup_database
 from menu_export import export_menu_json
 from menu_sync import MenuSync
+from sales_screen import SalesScreen
+from ui_assets import register_vazirmatn
 
 
 class CafePOS:
     def __init__(self, root):
         self.root = root
         self.root.title("صندوق فروش کافه")
-        self.root.geometry("1050x680")
-        self.root.minsize(850, 550)
+        self.root.geometry("1320x800")
+        self.root.minsize(880, 560)
 
         self.products = []
         self.cart = []
@@ -61,14 +64,14 @@ class CafePOS:
         self.menu_sync = MenuSync()
         self.root.bind("<Destroy>", self.stop_menu_sync, add="+")
         self.setup_style()
-        self.build_interface()
+        self.screen = SalesScreen(root, self)
+        self.refresh_cafe_name()
+        self.refresh_cart()
         self.update_status()
         self.load_products()
         self.refresh_menu_status()
 
     def setup_style(self):
-        self.root.configure(bg="#f4f5f7")
-
         style = ttk.Style()
         style.configure(
             "TButton",
@@ -80,288 +83,23 @@ class CafePOS:
             font=("Tahoma", 11)
         )
 
-    def build_interface(self):
-        # Header
-        header = tk.Frame(
-            self.root,
-            bg="#172554",
-            height=90
-        )
-        header.pack(fill="x")
-        header.pack_propagate(False)
-
-        self.header_title = tk.Label(
-            header,
-            text="",
-            bg="#172554",
-            fg="white",
-            font=("Tahoma", 20, "bold")
-        )
-        self.header_title.pack(side="right", padx=25, pady=20)
-
-        self.refresh_cafe_name()
-
-        self.status_label = tk.Label(
-            header,
-            bg="#172554",
-            fg="#bbf7d0",
-            font=("Tahoma", 11)
-        )
-        self.status_label.pack(
-            side="left", padx=25, pady=25
-        )
-
-        # Cashier controls
-        controls = tk.Frame(
-            self.root,
-            bg="#f4f5f7"
-        )
-        controls.pack(fill="x", padx=20, pady=15)
-
-        self.table_status_label = tk.Label(
-            controls,
-            text="نوع فروش: مستقیم",
-            bg="#f4f5f7",
-            fg="#172554",
-            font=("Tahoma", 11, "bold")
-        )
-
-        self.table_status_label.pack(side="left", padx=10)
-        management_row = ttk.Frame(self.root)
-        management_row.pack(fill="x", padx=20, pady=(0, 5))
-
-        ttk.Button(
-            controls,
-            text="باز کردن صندوق",
-            command=self.open_cashier
-        ).pack(side="right", padx=5)
-
-        ttk.Button(
-            controls,
-            text="بستن صندوق",
-            command=self.close_cashier
-        ).pack(side="right", padx=5)
-
-        ttk.Button(
-            controls,
-            text="مدیریت محصولات",
-            command=self.open_product_management
-        ).pack(side="right", padx=5)
-        
-        
-        ttk.Button(
-            controls,
-            text="منوی آنلاین",
-            command=self.show_online_menu
-        ).pack(side="right", padx=5)
-
-        ttk.Button(
-            controls,
-            text="گزارش فروش",
-            command=self.open_sales_report
-        ).pack(side="right", padx=5)
-
-
-        ttk.Button(
-            controls,
-            text="تنظیمات کافه",
-            command=lambda: (
-                show_cafe_settings(self.root),
-                self.refresh_cafe_name()
-            )
-        ).pack(side="right", padx=5)
-
-
-        ttk.Button(
-            controls,
-            text="میزها",
-            command=self.open_tables_window
-        ).pack(side="right", padx=5)
-
-        
-        ttk.Button(
-            management_row,
-            text="مدیریت میزها",
-            command=lambda: show_table_management(self.root),
-            width=18
-        ).pack(side="right", padx=5)
-        
-        
-        ttk.Button(
-            management_row,
-            text="پشتیبان‌گیری",
-            command=self.backup_data,
-            width=18
-        ).pack(side="right", padx=5)
-        
-        
-        ttk.Button(
-            management_row,
-            text="بازیابی اطلاعات",
-            command=self.restore_data,
-            width=18
-        ).pack(side="right", padx=5)
-        
-        ttk.Button(
-            controls,
-            text="فروش مستقیم",
-            command=self.select_direct_sale
-        ).pack(side="right", padx=5)
-
-
-        # Main content
-        content = tk.Frame(
-            self.root,
-            bg="#f4f5f7"
-        )
-        content.pack(
-            fill="both",
-            expand=True,
-            padx=20,
-            pady=10
-        )
-
-        # Products on the right
-        products_panel = tk.LabelFrame(
-            content,
-            text="محصولات",
-            font=("Tahoma", 13, "bold"),
-            bg="white",
-            padx=15,
-            pady=15
-        )
-        products_panel.pack(
-            side="right",
-            fill="both",
-            expand=True,
-            padx=8
-        )
-
-        self.products_frame = tk.Frame(
-            products_panel,
-            bg="white"
-        )
-        self.products_frame.pack(
-            fill="both",
-            expand=True
-        )
-
-        # Cart on the left
-        cart_panel = tk.LabelFrame(
-            content,
-            text="سبد خرید",
-            font=("Tahoma", 13, "bold"),
-            bg="white",
-            padx=15,
-            pady=15
-        )
-        cart_panel.pack(
-            side="left",
-            fill="both",
-            expand=True,
-            padx=8
-        )
-
-        self.cart_list = tk.Listbox(
-            cart_panel,
-            font=("Tahoma", 12),
-            height=14
-        )
-        if "justify" in self.cart_list.keys():
-            self.cart_list.configure(justify="right")
-        self.cart_list.pack(
-            fill="both",
-            expand=True,
-            pady=10
-        )
-
-        ttk.Button(
-            cart_panel,
-            text="حذف محصول انتخاب‌شده",
-            command=self.remove_from_cart
-        ).pack(fill="x", pady=5)
-
-        self.total_label = tk.Label(
-            cart_panel,
-            text="مبلغ کل: ۰ تومان",
-            bg="white",
-            fg="#172554",
-            font=("Tahoma", 15, "bold")
-        )
-        self.total_label.pack(pady=15)
-
-        tk.Button(
-            cart_panel,
-            text="ثبت سفارش",
-            command=self.checkout,
-            bg="#15803d",
-            fg="white",
-            activebackground="#166534",
-            activeforeground="white",
-            font=("Tahoma", 13, "bold"),
-            relief="flat",
-            pady=12
-        ).pack(fill="x")
-
-
     def refresh_cafe_name(self):
-        settings = get_cafe_settings()
-
-        self.header_title.config(
-            text=f'{settings["cafe_name"]} | صندوق فروش'
-        )
-
+        self.screen.set_cafe_name(get_cafe_settings()["cafe_name"])
 
     def update_status(self):
-        session_id = get_open_cashier_session()
-
-        if session_id is None:
-            self.status_label.config(
-                text="صندوق بسته است",
-                fg="#fecaca"
-            )
-        else:
-            self.status_label.config(
-                text=f"صندوق باز است | شیفت {session_id}",
-                fg="#bbf7d0"
-            )
+        self.screen.set_cash_status(get_open_cashier_session())
 
     def load_products(self):
-        self.products = get_product()
+        catalog = get_products_with_categories()
+        self.products = [item[:3] for item in catalog]
+        self.screen.set_catalog(catalog)
 
-        for widget in self.products_frame.winfo_children():
-            widget.destroy()
+    def open_cafe_settings(self):
+        show_cafe_settings(self.root)
+        self.refresh_cafe_name()
 
-        for index, product in enumerate(self.products):
-            product_id, name, price = product
-
-            button = tk.Button(
-                self.products_frame,
-                text=f"{name}\n{price:,} تومان",
-                font=("Tahoma", 12),
-                bg="#e2e8f0",
-                fg="#172554",
-                relief="flat",
-                height=3,
-                command=lambda p=product: self.add_to_cart(p)
-            )
-
-            row = index // 3
-            column = 2 - (index % 3)
-
-            button.grid(
-                row=row,
-                column=column,
-                padx=6,
-                pady=6,
-                sticky="nsew"
-            )
-
-        for column in range(3):
-            self.products_frame.grid_columnconfigure(
-                column,
-                weight=1
-            )
+    def open_table_management(self):
+        show_table_management(self.root)
 
     def add_to_cart(self, product):
         if get_open_cashier_session() is None:
@@ -390,37 +128,21 @@ class CafePOS:
         self.refresh_cart()
 
     def refresh_cart(self):
-        self.cart_list.delete(0, tk.END)
+        self.screen.render_cart(self.cart)
 
-        total = 0
-
-        for item in self.cart:
-            item_total = item["price"] * item["quantity"]
-            total += item_total
-
-            self.cart_list.insert(
-                tk.END,
-                f'{item["name"]} × {item["quantity"]}'
-                f'  |  {item_total:,} تومان'
-            )
-
-        self.total_label.config(
-            text=f"مبلغ کل: {total:,} تومان"
-        )
-
-    def remove_from_cart(self):
-        selected = self.cart_list.curselection()
-
-        if not selected:
-            messagebox.showwarning(
-                "سبد خرید",
-                "ابتدا یک محصول انتخاب کنید."
-            )
+    def change_cart_quantity(self, product_id, delta):
+        for index, item in enumerate(self.cart):
+            if item["product_id"] != product_id:
+                continue
+            if delta == 1:
+                self.add_to_cart((product_id, item["name"], item["price"]))
+                return
+            if delta is None or item["quantity"] == 1:
+                self.cart.pop(index)
+            else:
+                item["quantity"] -= 1
+            self.refresh_cart()
             return
-
-        self.cart.pop(selected[0])
-        self.refresh_cart()
-
 
     def ask_payment_details(self, subtotal, parent=None):
         if parent is None:
@@ -677,9 +399,7 @@ class CafePOS:
             self.selected_table_name = None
             self.selected_bill_id = None
 
-            self.table_status_label.config(
-                text="نوع فروش: مستقیم"
-            )
+            self.screen.set_sale_mode("نوع فروش: مستقیم")
 
             messagebox.showinfo(
                 "ثبت موفق",
@@ -819,7 +539,10 @@ class CafePOS:
             self.menu_sync.stop()
 
     def refresh_menu_status(self):
-        self.menu_status.set(self.menu_sync.get_status())
+        status = self.menu_sync.get_status()
+        if status != self.menu_status.get():
+            self.menu_status.set(status)
+            self.screen.set_sync_status(status)
         self.root.after(1000, self.refresh_menu_status)
 
     def show_online_menu(self):
@@ -1021,9 +744,7 @@ class CafePOS:
             self.selected_table_name = None
             self.selected_bill_id = None
 
-            self.table_status_label.config(
-                text="نوع فروش: مستقیم"
-            )
+            self.screen.set_sale_mode("نوع فروش: مستقیم")
 
         bill_window.destroy()
         tables_window.destroy()
@@ -1120,9 +841,7 @@ class CafePOS:
             self.selected_table_name = None
             self.selected_bill_id = None
 
-            self.table_status_label.config(
-                text="نوع فروش: مستقیم"
-            )
+            self.screen.set_sale_mode("نوع فروش: مستقیم")
 
         table_name = bill["table_name"]
 
@@ -1168,9 +887,7 @@ class CafePOS:
         self.selected_bill_id = bill_id
 
         # Update the main POS screen.
-        self.table_status_label.config(
-            text=f"نوع فروش: میز | {table_name}"
-        )
+        self.screen.set_sale_mode(f"نوع فروش: میز | {table_name}", table=True)
 
         # Close both table-related windows.
         bill_window.destroy()
@@ -1194,9 +911,7 @@ class CafePOS:
         self.selected_table_name = table_name
         self.selected_bill_id = bill_id
 
-        self.table_status_label.config(
-            text=f"نوع فروش: میز | {table_name}"
-        )
+        self.screen.set_sale_mode(f"نوع فروش: میز | {table_name}", table=True)
 
         window.destroy()
 
@@ -1214,9 +929,7 @@ class CafePOS:
         self.selected_table_name = None
         self.selected_bill_id = None
 
-        self.table_status_label.config(
-            text="نوع فروش: مستقیم"
-        )
+        self.screen.set_sale_mode("نوع فروش: مستقیم")
 
 
     def open_tables_window(self):
@@ -1413,7 +1126,8 @@ class CafePOS:
         
 
 if __name__ == "__main__":
-    root = tk.Tk()
+    register_vazirmatn()
+    root = ctk.CTk()
     root.withdraw()
     try:
         initialize_database()

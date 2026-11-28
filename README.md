@@ -5,6 +5,45 @@ This branch prepares publishing to `https://cafemasir.github.io/` through the
 disabled. Wait for GitHub Support's formal confirmation before enabling Pages or
 the live publisher.
 
+## Modern sales screen · Windows review
+
+Use this branch in a fresh writable folder with a disposable test database.
+Leave the live installation and its database where they are. Launch the main
+screen with these PowerShell commands (Python 3.10+ with Tcl/Tk):
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe gui.py
+```
+
+Keep `menu-production.json` absent throughout the visual review so GitHub
+publishing stays disabled. Add fictional products in **مدیریت محصولات**.
+Product photos are loaded from the existing local SQLite photo records using
+Pillow. Products without stored photos show a cup placeholder.
+
+Only the main sales screen uses the new CustomTkinter layout. Use **حالت تیره**
+at the bottom of the right sidebar to change the appearance of that screen.
+The sidebar, product grid and cart scroll independently. The other windows
+retain their existing Tkinter layouts. Use the product search, category filters,
+and the +, − and bin controls to test the cart. The main window supports a
+minimum logical size of 880 × 560.
+
+Screenshots were captured from the running application on Linux with fictional
+catalog and cart data. Windows scaling, physical touch behavior and printer
+output still need an on-device check.
+
+- [Light · 1440 × 900](docs/screenshots/sales-light-1440x900.png)
+- [Light · 1024 × 680](docs/screenshots/sales-light-1024x680.png)
+- [Dark · 1440 × 900](docs/screenshots/sales-dark-1440x900.png)
+
+Vazirmatn Regular and Bold are bundled from
+[release v33.003](https://github.com/rastikerdar/vazirmatn/releases/tag/v33.003)
+under the [SIL Open Font License 1.1](assets/fonts/OFL.txt). The app registers
+the font privately on Windows and attempts in-process registration on Linux
+with Fontconfig. If Tk cannot use it, the sales screen selects an installed
+fallback (Tahoma, Segoe UI, Noto Sans Arabic, DejaVu Sans, or Tk's default).
+
 ## Install on Windows with publishing disabled
 
 1. Close all CafePOS windows, command-line sessions, and restore tools. Keep the
