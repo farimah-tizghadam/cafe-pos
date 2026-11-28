@@ -10,8 +10,9 @@ from datetime import datetime
 
 def get_database_path():
     if getattr(sys, "frozen", False):
-        # Running as a packaged Windows application
-        app_folder = Path(sys.executable).resolve().parent
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        app_folder = (Path(local_app_data) if local_app_data else
+                      Path.home() / "AppData" / "Local") / "CafePOS"
     else:
         # Running from Python source code
         app_folder = Path(__file__).resolve().parent
@@ -2370,6 +2371,7 @@ def copy_database_snapshot(source_path, destination_path):
 
 def initialize_database():
     path = get_database_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     existed = path.exists()
     with closing(connect()) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")

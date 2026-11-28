@@ -154,7 +154,11 @@ if __name__ == "__main__":
     from datetime import datetime
     import traceback
 
-    log_path = Path(sys.executable).resolve().parent / "restore_log.txt"
+    from database import get_database_path
+
+    data_folder = get_database_path().parent
+    data_folder.mkdir(parents=True, exist_ok=True)
+    log_path = data_folder / "restore_log.txt"
 
     try:
         with open(log_path, "a", encoding="utf-8") as log:

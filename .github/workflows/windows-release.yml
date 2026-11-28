@@ -1,0 +1,36 @@
+name: Windows installer
+on:
+  push:
+    branches: [windows-release-v1.1]
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) {
+              choco install innosetup --version=6.4.3 --yes --no-progress
+              if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+          }
+      - name: Build installer
+        shell: pwsh
+        run: ./packaging/windows/build.ps1
+      - name: Source regression tests
+        run: .venv/Scripts/python.exe -m unittest discover -s tests -v
+      - name: Test installed app and data retention
+        shell: pwsh
+        run: ./packaging/windows/smoke-test.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CafePOS-1.1.0-Windows
+          path: dist/installer/
+          if-no-files-found: error

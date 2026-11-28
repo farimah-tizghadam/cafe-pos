@@ -1,6 +1,5 @@
-from database import get_products_with_categories
+from database import get_database_path, get_products_with_categories
 import json
-from pathlib import Path
 
 def get_menu_data():
     products = get_products_with_categories()
@@ -24,7 +23,7 @@ def get_menu_data():
 def export_menu_json():
     menu_data = get_menu_data()
 
-    output_path = Path(__file__).resolve().parent / "menu.json"
+    output_path = get_database_path().with_name("menu.json")
 
     with open(output_path, "w", encoding="utf-8") as file:
         json.dump(
