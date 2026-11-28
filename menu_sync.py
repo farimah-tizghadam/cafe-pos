@@ -16,17 +16,13 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from PIL import Image
 
 from database import connect, get_database_path
+from menu_target import load_menu_target
 
 
-REPOSITORY = "cafemasir/cafemasir.github.io"
-BRANCH = "production-pages"
-PUBLIC_URL = "https://cafemasir.github.io/"
 MANIFEST = "catalog/menu.json"
-API = "https://api.github.com/repos/" + REPOSITORY
 SYNCED = "منوی آنلاین در سایت به‌روز است."
 PENDING_DEPLOY = "در GitHub ذخیره شد؛ در انتظار انتشار سایت."
 RETRYING = "تغییرات محلی محفوظ است؛ تلاش دوباره برای ارسال."
-CREDENTIAL_SERVICE = "CafePOS GitHub production " + REPOSITORY
 CREDENTIAL_ACCOUNT = "publisher"
 COMMIT_MESSAGE = "Update CafePOS public menu"
 PUBLISH_INTERVAL = 360
@@ -50,24 +46,9 @@ class RejectRedirects(HTTPRedirectHandler):
         return None
 
 
-def production_enabled():
-    # Legacy and preview settings cannot enable the production publisher.
-    path = get_database_path().with_name("menu-production.json")
-    if not path.exists():
-        return False
-    settings = json.loads(path.read_text(encoding="utf-8-sig"))
-    if settings != {"enable_publishing": True}:
-        raise ValueError("Invalid production menu configuration")
-    return True
-
-
 def credential_vault():
     from keyring.backends.Windows import WinVaultKeyring
     return WinVaultKeyring()
-
-
-def read_token():
-    return credential_vault().get_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
 
 
 def checked_token(token):
@@ -149,7 +130,8 @@ class LocalCatalog:
 
 
 class MenuPublisher:
-    def __init__(self, token_reader=read_token):
+    def __init__(self, target, token_reader):
+        self.target = target
         self.token_reader = token_reader
         self.opener = build_opener(RejectRedirects())
 
@@ -177,9 +159,9 @@ class MenuPublisher:
             raise MissingToken()
 
         def git(method, route, data=None):
-            return self.request(method, API + "/git/" + route, token=token, data=data)
+            return self.request(method, self.target.api_url + "/git/" + route, token=token, data=data)
 
-        head = git("GET", "ref/heads/" + BRANCH)["object"]["sha"]
+        head = git("GET", "ref/heads/" + self.target.branch)["object"]["sha"]
         base_commit = git("GET", "commits/" + head)
         base_tree = base_commit["tree"]["sha"]
         listing = git("GET", "trees/" + base_tree + "?recursive=1")
@@ -222,13 +204,13 @@ class MenuPublisher:
         })["sha"]
         if should_stop():
             return False
-        git("PATCH", "refs/heads/" + BRANCH, {"sha": commit, "force": False})
+        git("PATCH", "refs/heads/" + self.target.branch, {"sha": commit, "force": False})
         return True
 
     def is_live(self, revision):
         # Pages requests never receive the GitHub credential.
         query = urlencode({"revision": revision, "check": int(time() // 15)})
-        payload = self.request("GET", PUBLIC_URL + MANIFEST + "?" + query,
+        payload = self.request("GET", self.target.public_url + MANIFEST + "?" + query,
                                headers={"Cache-Control": "no-cache"})
         return payload.get("schema") == 1 and payload.get("revision") == revision
 
@@ -240,19 +222,27 @@ class MenuSync:
         self.updates = SimpleQueue()
         self.stop_event = Event()
         self.wake_event = Event()
+        self.credential_service = None
         try:
-            enabled = production_enabled()
+            path = get_database_path()
+            target = load_menu_target(path)
         except (OSError, ValueError):
             self.status = "تنظیمات همگام‌سازی منوی آنلاین نامعتبر است."
             return
-        if enabled:
-            self.url = PUBLIC_URL
+        if target is not None:
+            self.credential_service = target.credential_service(path)
+            self.url = target.public_url
             self.status = "در انتظار بررسی منوی آنلاین."
-            Thread(target=self.run, args=(MenuPublisher(),), daemon=True).start()
+            Thread(target=self.run, args=(MenuPublisher(target, self.read_token),), daemon=True).start()
+
+    def read_token(self):
+        return credential_vault().get_password(self.credential_service, CREDENTIAL_ACCOUNT)
 
     def save_token(self, token):
+        if not self.credential_service:
+            raise ValueError("ابتدا همگام‌سازی منو را برای این نصب تنظیم کنید.")
         credential_vault().set_password(
-            CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT, checked_token(token.strip())
+            self.credential_service, CREDENTIAL_ACCOUNT, checked_token(token.strip())
         )
         self.wake_event.set()
 

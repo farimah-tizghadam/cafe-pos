@@ -1,1 +1,6 @@
-{"enable_publishing": true}
+{
+  "enable_publishing": false,
+  "repository": "your-account/your-menu-repository",
+  "branch": "production-pages",
+  "public_url": "https://your-account.github.io/your-menu-repository/"
+}

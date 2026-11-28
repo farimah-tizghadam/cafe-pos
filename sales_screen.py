@@ -8,8 +8,8 @@ import customtkinter as ctk
 import tkinter as tk
 from PIL import Image, ImageOps
 
-from database import connect
-from ui_assets import font_family, icon_image, money, persian_digits, persian_display
+from database import connect, get_database_path
+from ui_assets import font_family, icon_image, load_cafe_logo, money, persian_digits, persian_display
 
 CREAM = ("#F7F5F0", "#171E1A")
 WHITE = ("#FFFFFF", "#222D27")
@@ -116,11 +116,18 @@ class SalesScreen:
         sidebar.grid_rowconfigure(1, weight=1)
         brand = ctk.CTkFrame(sidebar, fg_color="transparent")
         brand.grid(row=0, column=0, sticky="ew", padx=13, pady=(21, 14))
-        badge = ctk.CTkLabel(brand, text="", image=self.icon("cup", ON_FOREST, 23),
-                             fg_color=FOREST, width=38, height=38, corner_radius=11)
+        logo = load_cafe_logo(get_database_path())
+        badge = ctk.CTkLabel(
+            brand, text="", image=ctk.CTkImage(logo, size=(36, 36)) if logo else self.icon("cup", ON_FOREST, 23),
+            fg_color=SOFT if logo else FOREST, width=38, height=38, corner_radius=11,
+        )
         badge.pack(side="right")
-        self.brand_name = self.label(brand, "کافه", size=16, bold=True, anchor="e", wraplength=107)
-        self.brand_name.pack(side="right", padx=(4, 8), fill="x", expand=True)
+        titles = ctk.CTkFrame(brand, fg_color="transparent")
+        titles.pack(side="right", padx=(2, 8), fill="x", expand=True)
+        self.label(titles, "CafePOS", size=17, bold=True, anchor="e", height=23).pack(fill="x")
+        self.brand_name = self.label(titles, size=12, anchor="e", color=MUTED,
+                                     height=20, wraplength=105, justify="right")
+        self.brand_name.pack(fill="x")
 
         nav = ctk.CTkScrollableFrame(sidebar, fg_color=WHITE, corner_radius=0, width=157)
         nav.grid(row=1, column=0, sticky="nsew", padx=(5, 3))

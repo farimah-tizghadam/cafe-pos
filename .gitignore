@@ -193,3 +193,5 @@ cython_debug/
 /database_backups/
 /menu-production.json
 /menu.json
+
+/cafe-logo.png

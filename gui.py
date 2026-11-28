@@ -49,7 +49,7 @@ from ui_assets import register_vazirmatn
 class CafePOS:
     def __init__(self, root):
         self.root = root
-        self.root.title("صندوق فروش کافه")
+        self.root.title("CafePOS | صندوق فروش")
         self.root.geometry("1320x800")
         self.root.minsize(880, 560)
 
@@ -586,7 +586,7 @@ class CafePOS:
 
     def save_menu_qr(self, window):
         path = filedialog.asksaveasfilename(
-            parent=window, initialfile="Cafe-Masir-QR.png", defaultextension=".png",
+            parent=window, initialfile="CafePOS-Menu-QR.png", defaultextension=".png",
             filetypes=[("PNG image", "*.png")],
         )
         if not path:

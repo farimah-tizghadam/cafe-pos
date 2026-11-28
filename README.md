@@ -1,9 +1,9 @@
 # CafePOS · GitHub menu
 
-This branch prepares publishing to `https://cafemasir.github.io/` through the
-`production-pages` branch of `cafemasir/cafemasir.github.io`. Publishing ships
-disabled. Wait for GitHub Support's formal confirmation before enabling Pages or
-the live publisher.
+CafePOS is the software brand. Each café runs its own installation folder,
+with its own local `cafe.db`, products, receipts, and publishing settings.
+Publishing ships disabled. Wait for GitHub Support's formal confirmation before
+enabling Pages or publishing the café's live catalog.
 
 ## Modern sales screen · Windows review
 
@@ -21,6 +21,13 @@ Keep `menu-production.json` absent throughout the visual review so GitHub
 publishing stays disabled. Add fictional products in **مدیریت محصولات**.
 Product photos are loaded from the existing local SQLite photo records using
 Pillow. Products without stored photos show a cup placeholder.
+
+The sidebar shows **CafePOS** and the café name from **تنظیمات کافه**.
+That same settings window still controls the café name, address, phone and
+paper width on receipts. To use an optional café logo, put a PNG named
+`cafe-logo.png` alongside that installation's database and restart the app.
+The software shows the cup mark when the PNG is absent or unreadable.
+The app theme remains shared across installations.
 
 Only the main sales screen uses the new CustomTkinter layout. Use **حالت تیره**
 at the bottom of the right sidebar to change the appearance of that screen.
@@ -104,31 +111,35 @@ be reconstructed.
   .\.venv\Scripts\python.exe database_copy.py '.\database_backups\cafe_before_migration_TIMESTAMP.db' 'C:\Path\To\Rollback\cafe.db'
   ```
 
-## Enable GitHub publishing only after approval
+## Configure a café menu only after approval
 
-1. Follow the website repository README to publish the initial static build from
-   `production-pages` and verify the public root and `/catalog/menu.json`.
-2. While signed in as `cafemasir`, create an expiring
+Use a separate writable folder and menu repository for each café. The UI needs
+no code changes to identify a new business. Keep each installation's SQLite
+database and backups separate. Copy the example settings only when preparing
+that café's website. In a visual review, leave `menu-production.json` absent.
+
+1. Deploy the matching menu build from a dedicated GitHub branch ending in
+   `-pages`. Verify that the public site serves `/catalog/menu.json` (relative
+   to its Pages URL). Each repository should host only that café's public menu.
+2. As the repository owner, create an expiring
    [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new).
-   Select resource owner **cafemasir**, choose **Only select repositories** and
-   select only **cafemasir.github.io**. Grant **Contents: Read and write**.
+   Select only that café's repository and grant **Contents: Read and write**.
    The app needs no workflow, Pages administration, or account-level permissions.
-3. Check that every active CafePOS product is intended for public display.
-   Then close CafePOS, run the following in its production folder, and reopen it.
-
-   ```powershell
-   Copy-Item menu-production.example.json menu-production.json
-   .\.venv\Scripts\python.exe gui.py
-   ```
-
-4. In **منوی آنلاین → تنظیم توکن GitHub**, enter the token. The masked dialog
-   saves it in Windows Credential Manager for the current Windows user. Do not
-   put it in JSON, Git, or chat. To rotate an expired token, enter its replacement
-   in the same dialog.
-5. **در GitHub ذخیره شد؛ در انتظار انتشار سایت** means the catalog is committed
-   and Pages is still pending. Wait for **منوی آنلاین در سایت به‌روز است** before
-   exporting the QR from **منوی آنلاین → ذخیره کد QR**. Test the QR from a phone
-   using the café's normal network.
+3. Close CafePOS. Copy `menu-production.example.json` to
+   `menu-production.json` in the café's installation folder. Enter the
+   café's `repository` (owner/name), publishing `branch`, and matching
+   GitHub Pages `public_url`. The example ships with
+   `enable_publishing: false`. Set it to `true` only when the café has
+   approved the public catalog and is ready to publish. Custom domains are
+   outside this release's URL validation. The earlier single-flag configuration
+   does not enable publishing here.
+4. Reopen CafePOS. In **منوی آنلاین → تنظیم توکن GitHub**, enter that café's
+   token. Windows Credential Manager keeps it separate from SQLite and JSON.
+   The credential belongs to the local database path and menu target. If you
+   move the installation or change targets, enter the appropriate token again.
+5. **در GitHub ذخیره شد؛ در انتظار انتشار سایت** means the catalog is
+   committed and Pages is still pending. Wait for **منوی آنلاین در سایت به‌روز است**
+   before saving and testing the QR from **منوی آنلاین → ذخیره کد QR**.
 
 CafePOS starts and saves sales offline. It spaces catalog commits by at least
 six minutes and checks Pages separately. Changes wait in SQLite until the POS
@@ -140,3 +151,11 @@ in the public Git history. The publisher sends only public product fields and
 compressed photo variants, with no sales, receipts, database files, or tokens.
 
 Run regression tests with `python -m unittest discover -s tests -v`.
+
+## Extension boundaries
+
+The sales view renders local data through the existing POS controller. The
+menu target and GitHub transport are separate from checkout and SQLite sales.
+Deploy one installation per café. The app has no cross-café switcher or
+central database. Online ordering, table-specific QR codes, chatbots, and
+licensing are outside this version.

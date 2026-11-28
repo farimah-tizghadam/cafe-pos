@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from tkinter import font
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 
 FONT_DIR = Path(__file__).resolve().parent / "assets" / "fonts"
@@ -58,6 +58,20 @@ def persian_display(root):
     return lambda text: "\n".join(
         get_display(arabic_reshaper.reshape(line), base_dir="R") for line in text.split("\n")
     )
+
+
+def load_cafe_logo(database_path):
+    path = Path(database_path).with_name("cafe-logo.png")
+    try:
+        with Image.open(path) as source:
+            if source.format != "PNG" or source.width * source.height > 4_000_000:
+                return None
+            logo = ImageOps.contain(source.convert("RGBA"), (112, 112), Image.Resampling.LANCZOS)
+        square = Image.new("RGBA", (120, 120))
+        square.paste(logo, ((120 - logo.width) // 2, (120 - logo.height) // 2))
+        return square
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
 
 
 def icon_image(name, color):

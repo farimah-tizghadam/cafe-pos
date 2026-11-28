@@ -14,8 +14,11 @@ from PIL import Image
 
 import database
 import menu_sync as sync
+from menu_target import MenuTarget, load_menu_target
 from product_photos import prepare_product_photo
 
+
+TARGET = MenuTarget("demo-cafe/demo-menu", "production-pages", "https://demo-cafe.github.io/demo-menu/")
 
 def blob_id(body):
     return sha1(f"blob {len(body)}\0".encode() + body).hexdigest()
@@ -36,11 +39,11 @@ class GitHub:
     def request(self, method, url, *, token=None, data=None, headers=None):
         if self.offline:
             raise URLError("Offline")
-        if url.startswith(sync.PUBLIC_URL):
+        if url.startswith(TARGET.public_url):
             assert token is None
             return {"schema": 1, "revision": self.live_revision}
         assert token == "test-token"
-        path = url.removeprefix(sync.API + "/git/")
+        path = url.removeprefix(TARGET.api_url + "/git/")
         if method == "GET":
             if path == "ref/heads/production-pages":
                 return {"object": {"sha": self.head}}
@@ -84,7 +87,7 @@ class MenuSyncTests(unittest.TestCase):
         self.addCleanup(paths.stop)
         database.initialize_database()
         self.github = GitHub()
-        self.publisher = sync.MenuPublisher(lambda: "test-token")
+        self.publisher = sync.MenuPublisher(TARGET, lambda: "test-token")
         self.publisher.request = self.github.request
         self.catalog = sync.LocalCatalog()
 
@@ -146,16 +149,73 @@ class MenuSyncTests(unittest.TestCase):
     def test_only_allowlisted_paths_and_explicit_production_opt_in(self):
         with self.assertRaises(sync.CatalogError):
             self.publisher.publish({sync.MANIFEST: b"{}", "cafe.db": b"private"})
-        with patch.object(sync, "get_database_path", return_value=self.db):
-            self.assertFalse(sync.production_enabled())
-            (self.root / "menu-sync.json").write_text("{}", encoding="utf-8")
-            self.assertFalse(sync.production_enabled())
-            (self.root / "menu-preview.json").write_text('{"publish_sample_catalog":true}', encoding="utf-8")
-            self.assertFalse(sync.production_enabled())
-            (self.root / "menu-production.json").write_text('{"enable_publishing":true}', encoding="utf-8")
-            self.assertTrue(sync.production_enabled())
+        self.assertIsNone(load_menu_target(self.db))
+        (self.root / "menu-sync.json").write_text("{}", encoding="utf-8")
+        (self.root / "menu-preview.json").write_text('{"publish_sample_catalog":true}', encoding="utf-8")
+        self.assertIsNone(load_menu_target(self.db))
+        config = self.root / "menu-production.json"
+        config.write_text('{"enable_publishing":false}', encoding="utf-8")
+        self.assertIsNone(load_menu_target(self.db))
+        config.write_text('{"enable_publishing":true}', encoding="utf-8")
+        with self.assertRaises(ValueError):
+            load_menu_target(self.db)
+        settings = {"enable_publishing": True, "repository": TARGET.repository, "branch": TARGET.branch,
+                    "public_url": TARGET.public_url}
+        config.write_text(json.dumps(settings), encoding="utf-8")
+        self.assertEqual(load_menu_target(self.db), TARGET)
+        config.write_text(json.dumps({**settings, "repository": "Demo-Cafe/Test-Menu",
+                                      "public_url": "https://demo-cafe.github.io/Test-Menu/"}), encoding="utf-8")
+        self.assertEqual(load_menu_target(self.db).public_url, "https://demo-cafe.github.io/Test-Menu/")
+        for override in ({"branch": "main"}, {"public_url": "https://another-cafe.github.io/"},
+                         {"repository": "demo-cafe/../another"}, {"token": "private"}):
+            config.write_text(json.dumps({**settings, **override}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_menu_target(self.db)
         with self.assertRaises(ValueError):
             sync.checked_token("ghp_example_classic_token")
+
+    def test_database_paths_and_tokens_are_isolated_per_installation(self):
+        from contextlib import closing
+
+        second = self.root / "other-install"
+        second.mkdir()
+        other_db = second / "cafe.db"
+        database.add_products("قهوه", 125000)
+        database.open_cashier_session()
+        database.save_order(database.get_open_cashier_session(), 125000,
+                            [{"product_id": 1, "price": 125000, "quantity": 1}],
+                            payment_method="cash")
+        with patch.object(database, "get_database_path", return_value=other_db):
+            database.initialize_database()
+            self.assertEqual(database.get_product(), [])
+            database.add_products("چای", 88000)
+            with closing(database.connect()) as connection:
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM orders").fetchone(), (0,))
+        self.assertEqual(database.get_product()[0][1], "قهوه")
+
+        # A fake vault records which local credential is read or written.
+        vault = {}
+        class Vault:
+            def set_password(self, service, account, token):
+                vault[(service, account)] = token
+
+            def get_password(self, service, account):
+                return vault.get((service, account))
+
+        with patch.object(sync, "load_menu_target", return_value=TARGET), \
+             patch.object(sync, "Thread"), patch.object(sync, "credential_vault", return_value=Vault()):
+            with patch.object(sync, "get_database_path", return_value=self.db):
+                first = sync.MenuSync()
+            with patch.object(sync, "get_database_path", return_value=other_db):
+                other = sync.MenuSync()
+            first.save_token("github_pat_fixture_one")
+            self.assertIsNone(other.read_token())
+            other.save_token("github_pat_fixture_two")
+            self.assertEqual(first.read_token(), "github_pat_fixture_one")
+            self.assertEqual(other.read_token(), "github_pat_fixture_two")
+            alternate = MenuTarget("another-cafe/another-cafe.github.io", "production-pages",
+                                   "https://another-cafe.github.io/")
+            self.assertNotEqual(TARGET.credential_service(self.db), alternate.credential_service(self.db))
 
     def test_pages_batch_limit_uses_last_remote_commit(self):
         from datetime import datetime, timezone
@@ -178,7 +238,7 @@ class MenuSyncTests(unittest.TestCase):
     def test_worker_automatically_retries_and_distinguishes_pages(self):
         database.add_products("چای", 75000, "چای و دمنوش")
         self.github.offline = True
-        with patch.object(sync, "production_enabled", return_value=False):
+        with patch.object(sync, "load_menu_target", return_value=None):
             service = sync.MenuSync()
         thread = Thread(target=service.run, args=(self.publisher,), daemon=True)
         def cleanup():
