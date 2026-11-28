@@ -51,6 +51,25 @@ the font privately on Windows and attempts in-process registration on Linux
 with Fontconfig. If Tk cannot use it, the sales screen selects an installed
 fallback (Tahoma, Segoe UI, Noto Sans Arabic, DejaVu Sans, or Tk's default).
 
+### If the main window does not appear on Windows
+
+Run the entry point with startup diagnostics enabled:
+
+```powershell
+$env:CAFEPOS_STARTUP_DEBUG = '1'
+.\.venv\Scripts\python.exe gui.py
+```
+
+The console reports database readiness, Python/Tk/CustomTkinter versions, the
+font selected, Tk scaling, requested geometry and window mapping state.
+A healthy startup reports `Window mapped` and `mapped=1` on the first
+event-loop check. The diagnostics omit credentials and menu contents.
+
+CustomTkinter 5.2.2's Windows first-show code remembers an explicit early
+`withdraw()`. The prior startup could reach the event loop with a withdrawn
+main window after the title-bar refresh. CafePOS now checks the database
+before creating the main root and lets CustomTkinter display it normally.
+
 ## Install on Windows with publishing disabled
 
 1. Close all CafePOS windows, command-line sessions, and restore tools. Keep the

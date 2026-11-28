@@ -75,7 +75,6 @@ class SalesScreen:
         self.product_buttons = {}
         self.cart_buttons = {}
 
-        ctk.set_appearance_mode("Light")
         root.configure(fg_color=CREAM)
         self.shell = ctk.CTkFrame(root, fg_color=CREAM, corner_radius=0)
         self.shell.pack(fill="both", expand=True)

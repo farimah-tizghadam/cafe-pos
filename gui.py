@@ -1125,20 +1125,53 @@ class CafePOS:
         self.root.destroy()
         
 
-if __name__ == "__main__":
-    register_vazirmatn()
-    root = ctk.CTk()
-    root.withdraw()
+def main():
+    debug = os.environ.get("CAFEPOS_STARTUP_DEBUG") == "1"
+
+    def trace(message):
+        if debug:
+            print(f"[CafePOS startup] {message}", file=sys.stderr, flush=True)
+
+    trace(f"Python {sys.version.split()[0]}; CustomTkinter {ctk.__version__}; {sys.platform}")
+    trace("Checking the local database")
     try:
         initialize_database()
     except (OSError, ValueError, sqlite3.Error) as error:
+        trace(f"Database initialization failed ({type(error).__name__})")
+        # Tk creates a temporary dialog parent. The CustomTkinter root has
+        # not been created yet, so no main window can be left hidden.
         messagebox.showerror(
             "ارتقای پایگاه داده ناموفق بود",
             f"صندوق باز نشد. پرونده‌ها را بررسی کنید.\n{error}",
-            parent=root,
         )
-        root.destroy()
-        raise SystemExit(1)
-    root.deiconify()
+        return 1
+
+    trace("Database ready; registering UI fonts")
+    register_vazirmatn()
+    ctk.set_appearance_mode("Light")
+    # CTk 5.2.2 remembers an early explicit withdraw() on Windows and
+    # suppresses its first show after the title-bar refresh in mainloop().
+    # Let CTk own initial visibility. No withdraw()/deiconify() before it.
+    root = ctk.CTk()
     app = CafePOS(root)
+
+    if debug:
+        trace(f"Tk {root.tk.call('info', 'patchlevel')}; "
+              f"windowing system {root.tk.call('tk', 'windowingsystem')}; "
+              f"scaling {root.tk.call('tk', 'scaling')}; font {app.screen.family}")
+
+        def report_visibility(stage):
+            trace(f"{stage}: state={root.state()}; mapped={root.winfo_ismapped()}; "
+                  f"geometry={root.geometry()}")
+
+        root.bind("<Map>", lambda event: report_visibility("Window mapped")
+                  if event.widget is root else None, add="+")
+        root.after(1000, lambda: report_visibility("First event-loop check"))
+        report_visibility("Entering event loop")
+
     root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
