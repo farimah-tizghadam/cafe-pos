@@ -1,3 +1,4 @@
+from website_content import product_description, save_product_description
 from ui_assets import font_family
 from ui_theme import Window, messagebox, Label, Frame, Listbox, simpledialog, pack_scrollable
 
@@ -117,13 +118,17 @@ class ProductManagement(Window):
         )
         self.category_combo.set("سایر")
 
+        Label(form, text="توضیحات آنلاین:").grid(row=3, column=3, padx=8, pady=4)
+        self.description_entry = ttk.Entry(form, justify="right", width=25)
+        self.description_entry.grid(row=3, column=2, padx=8, pady=4)
+
         ttk.Button(
             form,
             text="افزودن محصول",
             style="Primary.TButton",
             command=self.add_product
         ).grid(
-            row=3,
+            row=4,
             column=2,
             pady=12,
             sticky="e"
@@ -226,6 +231,10 @@ class ProductManagement(Window):
             side="right", padx=5
         )
 
+        ttk.Button(photo_actions, text="ویرایش توضیحات آنلاین", command=self.change_description).pack(
+            side="right", padx=5
+        )
+
         list_frame.pack(fill="both", expand=True, padx=20, pady=5)
 
     def choose_photo(self):
@@ -265,6 +274,18 @@ class ProductManagement(Window):
             messagebox.showerror("خطا در ذخیره عکس", str(error), parent=self)
             return
         messagebox.showinfo("موفقیت", "عکس محصول ذخیره شد.", parent=self)
+
+    def change_description(self):
+        product = self.get_selected_product()
+        if product is None:
+            return
+        try:
+            value = simpledialog.askstring("توضیحات محصول", "متن عمومی در منوی آنلاین",
+                                           initialvalue=product_description(product[0]), parent=self)
+            if value is not None:
+                save_product_description(product[0], value)
+        except Exception as error:
+            messagebox.showerror("ذخیره توضیحات انجام نشد", str(error), parent=self)
 
     def change_name(self):
         product = self.get_selected_product()
@@ -352,7 +373,7 @@ class ProductManagement(Window):
             return
 
         try:
-            add_products(name, price, category, self.new_photo)
+            add_products(name, price, category, self.new_photo, self.description_entry.get())
         except Exception as error:
             messagebox.showerror(
                 "خطا",
@@ -364,6 +385,7 @@ class ProductManagement(Window):
         self.clear_new_photo()
         self.name_entry.delete(0, tk.END)
         self.price_entry.delete(0, tk.END)
+        self.description_entry.delete(0, tk.END)
 
         self.refresh_products()
 

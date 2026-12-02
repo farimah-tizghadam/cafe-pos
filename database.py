@@ -604,7 +604,7 @@ def get_table_receipt(bill_id):
 
 
 
-def add_products(name, price, category="سایر", photo=None):
+def add_products(name, price, category="سایر", photo=None, description=""):
     name = name.strip()
 
     if not name:
@@ -645,6 +645,11 @@ def add_products(name, price, category="سایر", photo=None):
                 "INSERT INTO product_photos (product_id, digest, jpeg) VALUES (?, ?, ?)",
                 (cursor.lastrowid, *photo),
             )
+
+        if description:
+            from website_content import public_text
+            conn.execute("INSERT INTO website_product_copy VALUES (?, ?)",
+                         (cursor.lastrowid, public_text(description, 1000)))
 
         conn.commit()
 
@@ -2374,6 +2379,18 @@ def copy_database_snapshot(source_path, destination_path):
         temporary.unlink(missing_ok=True)
 
 
+def ensure_website_tables(connection):
+    connection.execute("""CREATE TABLE IF NOT EXISTS website_content (
+        id INTEGER PRIMARY KEY CHECK(id = 1), settings TEXT NOT NULL
+    )""")
+    connection.execute("""CREATE TABLE IF NOT EXISTS website_images (
+        slot TEXT PRIMARY KEY, webp BLOB NOT NULL
+    )""")
+    connection.execute("""CREATE TABLE IF NOT EXISTS website_product_copy (
+        product_id INTEGER PRIMARY KEY REFERENCES products(id), description TEXT NOT NULL
+    )""")
+
+
 def initialize_database():
     path = get_database_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -2382,6 +2399,7 @@ def initialize_database():
         connection.execute("BEGIN IMMEDIATE")
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version == SCHEMA_VERSION:
+            ensure_website_tables(connection)
             return
         if version != 0:
             raise ValueError("نسخه پایگاه داده با این نسخه صندوق سازگار نیست.")
@@ -2394,6 +2412,7 @@ def initialize_database():
         token = _migration_connection.set(MigrationConnection(connection))
         try:
             migrate_schema()
+            ensure_website_tables(connection)
             if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise ValueError("روابط داده‌های پایگاه داده ناسازگار است.")
             if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:

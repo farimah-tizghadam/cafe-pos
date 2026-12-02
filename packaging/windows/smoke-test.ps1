@@ -32,7 +32,9 @@ try {
     Install-CafePOS
     foreach ($name in @('CafePOS.exe', 'CafePOSRestore.exe', 'VERSION.txt',
                          '_internal\assets\fonts\Vazirmatn-Regular.ttf',
-                         '_internal\assets\fonts\Vazirmatn-Bold.ttf', '_internal\assets\fonts\OFL.txt')) {
+                         '_internal\assets\fonts\Vazirmatn-Bold.ttf', '_internal\assets\fonts\OFL.txt',
+                         '_internal\assets\website\default-content.json',
+                         '_internal\assets\website\logo.webp')) {
         if (!(Test-Path (Join-Path $program $name))) { throw "Missing packaged file $name" }
     }
     $shortcuts = @(
@@ -91,7 +93,7 @@ try {
     Install-CafePOS $previousSetup
     Test-Database 'retained'
     Install-CafePOS
-    if ((Get-Content (Join-Path $program 'VERSION.txt') -Raw).Trim() -ne 'CAFEPOS-WINDOWS-1.1.1') {
+    if ((Get-Content (Join-Path $program 'VERSION.txt') -Raw).Trim() -ne 'CAFEPOS-WINDOWS-1.1.1-CONTENT') {
         throw 'Upgrade did not install the new version.'
     }
     Test-Database 'retained'

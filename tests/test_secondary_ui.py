@@ -27,6 +27,7 @@ class SecondaryWindowTests(unittest.TestCase):
         import printer
         import ui_theme
         from date_picker import pick_date
+        from website_editor import WebsiteEditor
         from receipt import format_receipt, show_receipt_preview
         from sales_report import SalesReport
         from ui_assets import register_vazirmatn
@@ -120,6 +121,26 @@ class SecondaryWindowTests(unittest.TestCase):
                             for button in buttons:
                                 self.assertTrue(button.winfo_viewable(), button.cget("text"))
                         window.destroy()
+                    app.show_online_menu()
+                    online = latest()
+                    editor = WebsiteEditor(online)
+                    record("website-editor", editor)
+                    editor.fields["name"].delete(0, "end")
+                    editor.fields["name"].insert(0, f"نمونه {mode}")
+                    editor.preview()
+                    preview = next(child for child in editor.winfo_children() if isinstance(child, Window))
+                    record("website-local-preview", preview)
+                    preview.destroy()
+                    root.update()
+                    with patch("website_editor.messagebox.askyesno", return_value=False) as confirm:
+                        editor.cancel()
+                        confirm.assert_called_once()
+                        self.assertTrue(editor.winfo_exists())
+                    editor.save()
+                    editor = WebsiteEditor(online)
+                    self.assertEqual(editor.fields["name"].get(), f"نمونه {mode}")
+                    editor.destroy()
+                    online.destroy()
                     app.open_tables_window()
                     table_list = latest()
                     app.open_bill_details(1, "میز یک", bill, table_list)

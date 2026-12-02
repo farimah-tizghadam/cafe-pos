@@ -17,6 +17,7 @@ from PIL import Image
 
 from database import connect, get_database_path
 from menu_target import load_menu_target
+from website_content import IMAGE_FIELDS, read_content, validate_content
 
 
 MANIFEST = "catalog/menu.json"
@@ -86,16 +87,19 @@ class LocalCatalog:
         with closing(connect()) as connection:
             connection.execute("BEGIN")
             rows = connection.execute("""
-                SELECT p.id, p.name, p.price, p.category, photo.digest
+                SELECT p.id, p.name, p.price, p.category, photo.digest, copy.description
                 FROM products AS p
                 LEFT JOIN product_photos AS photo ON photo.product_id = p.id
+                LEFT JOIN website_product_copy AS copy ON copy.product_id = p.id
                 WHERE p.is_active = 1
                 ORDER BY p.id
             """).fetchall()
-            if rows == self.rows:
+            settings, website_images = read_content(connection)
+            snapshot_key = (rows, settings, website_images)
+            if snapshot_key == self.rows:
                 return self.snapshot
             source_photos = {}
-            for product_id, _, _, _, digest in rows:
+            for product_id, _, _, _, digest, _ in rows:
                 if digest and digest not in self.photos and digest not in source_photos:
                     source_photos[digest] = connection.execute(
                         "SELECT jpeg FROM product_photos WHERE product_id = ?", (product_id,)
@@ -104,7 +108,7 @@ class LocalCatalog:
         photos = {}
         files = {}
         products = []
-        for product_id, name, price, category, digest in rows:
+        for product_id, name, price, category, digest, description in rows:
             if not (isinstance(name, str) and name.strip() and isinstance(price, int)
                     and 0 <= price <= 9_007_199_254_740_991):
                 raise CatalogError("نام یا قیمت یکی از محصولات قابل انتشار نیست.")
@@ -121,11 +125,25 @@ class LocalCatalog:
                 "category": category.strip() if category and category.strip() else "سایر",
                 "photo": photo_name,
             })
-        revision = sha256(canonical_json(products)).hexdigest()
-        files[MANIFEST] = canonical_json({"schema": 1, "revision": revision, "products": products})
+            if description:
+                products[-1]["description"] = description
+        manifest = {"schema": 1, "products": products}
+        revision_source = products
+        if settings is not None:
+            images = {}
+            for slot, image in website_images.items():
+                if slot in IMAGE_FIELDS:
+                    digest = sha256(image).hexdigest()
+                    files[f"catalog/photos/{digest}.webp"] = image
+                    images[slot] = digest
+            manifest["content"] = {"fields": validate_content(settings), "images": images}
+            revision_source = manifest.copy()
+        revision = sha256(canonical_json(revision_source)).hexdigest()
+        manifest["revision"] = revision
+        files[MANIFEST] = canonical_json(manifest)
         if len(files[MANIFEST]) > 512 * 1024:
             raise CatalogError("حجم فهرست محصولات بیش از حد بزرگ است.")
-        self.rows, self.photos, self.snapshot = rows, photos, (revision, files)
+        self.rows, self.photos, self.snapshot = snapshot_key, photos, (revision, files)
         return self.snapshot
 
 

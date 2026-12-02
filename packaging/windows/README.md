@@ -45,3 +45,11 @@ Get-FileHash .\CafePOS-1.1.1-Setup.exe -Algorithm SHA256
 ```
 
 CafePOS 1.1.1 x64 is unsigned. Windows may show a publisher or SmartScreen warning. Obtain Setup from the release distributor and verify its checksum. Vazirmatn is included under its SIL Open Font License, supplied alongside the bundled fonts.
+
+## Edit the public website
+
+Open **منوی آنلاین → ویرایش محتوای منوی آنلاین**. Edit each section, use **پیش‌نمایش محلی** to review text and photos without internet, then choose **ذخیره تغییرات**. The saved fields and images are included in database backups. Product management also accepts public descriptions when adding or editing products.
+
+For opening hours, use one line per day or group of days in the format `روزها | ۱۳:۰۰ | ۲۳:۰۰`. Social links use `عنوان | شناسه | https://…`. Rules use a heading on the first line and a blank line between sections. Blank contact fields are optional. **بازگردانی محتوای اولیه** loads the original Café Masir text and photos into the draft. Save the draft to apply the reset.
+
+The local preview shows the public fields and images. The website has a separate responsive layout. Once publishing is enabled, saving edits queues a new static catalog revision. Deploy the compatible React build before enabling the editor for production. Existing publishing credentials stay in Windows Credential Manager.

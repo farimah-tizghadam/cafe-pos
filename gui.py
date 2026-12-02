@@ -560,6 +560,10 @@ class CafePOS:
             ttk.Button(window, text="تنظیم توکن GitHub",
                        command=lambda: self.set_menu_token(window)).pack(pady=4)
 
+        from website_editor import WebsiteEditor
+        ttk.Button(window, text="ویرایش محتوای منوی آنلاین", style="Primary.TButton",
+                   command=lambda: WebsiteEditor(window)).pack(pady=4)
+
         ttk.Button(window, text="خروجی فایل منو", command=self.export_digital_menu).pack(
             padx=20, pady=12
         )

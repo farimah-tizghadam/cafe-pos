@@ -28,6 +28,7 @@ try {
     Invoke-Checked $buildPython ($common + @(
         '--onedir', '--name', 'CafePOS', '--collect-data', 'customtkinter',
         '--hidden-import', 'keyring.backends.Windows', '--add-data', 'assets/fonts;assets/fonts',
+        '--add-data', 'assets/website;assets/website',
         'gui.py'
     ))
     Invoke-Checked $buildPython ($common + @('--onefile', '--name', 'CafePOSRestore', '--collect-data', 'customtkinter',
