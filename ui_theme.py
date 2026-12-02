@@ -59,6 +59,9 @@ def apply_theme(root, mode, persist=False):
         ".": dict(background=color(CREAM), foreground=color(TEXT), font=(family, 11),
                   bordercolor=color(LINE), lightcolor=color(LINE), darkcolor=color(LINE),
                   troughcolor=color(CREAM), selectbackground=color(FOREST), selectforeground=color(ON_FOREST)),
+        "TNotebook": dict(background=color(CREAM), tabposition="ne"),
+        "TNotebook.Tab": dict(background=color(SOFT), foreground=color(TEXT),
+                              padding=(10, 7)),
         "TFrame": dict(background=color(CREAM)),
         "TLabelframe": dict(background=color(CREAM), padding=8),
         "TLabelframe.Label": dict(background=color(CREAM), foreground=color(MUTED)),
@@ -79,6 +82,8 @@ def apply_theme(root, mode, persist=False):
     style.map("TButton", background=[("pressed", color(LINE)), ("active", color(WHITE))],
               foreground=[("disabled", color(MUTED))])
     style.map("Primary.TButton", background=[("active", color(FOREST_HOVER))])
+    style.map("TNotebook.Tab", background=[("selected", color(FOREST)), ("active", color(WHITE))],
+              foreground=[("selected", color(ON_FOREST)), ("active", color(TEXT))])
     style.map("TEntry", fieldbackground=[("readonly", color(WHITE))])
     style.map("TCombobox", fieldbackground=[("readonly", color(WHITE))],
               foreground=[("readonly", color(TEXT))], selectbackground=[("readonly", color(WHITE))],
@@ -193,6 +198,7 @@ class Listbox(tk.Listbox):
 
 class Text(tk.Text):
     def __init__(self, master, **options):
+        options.setdefault("font", (font_family(master), 11))
         super().__init__(master, background=color(WHITE), foreground=color(TEXT),
                          insertbackground=color(TEXT), highlightbackground=color(LINE),
                          relief="flat", **options)

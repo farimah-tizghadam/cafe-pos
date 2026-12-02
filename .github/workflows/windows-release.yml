@@ -43,7 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'v1.1.1-content'
+          $tag = 'v1.1.1-content.1'
           gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName
           if ($LASTEXITCODE -eq 0) {
               Write-Host 'Release already exists. Existing downloads are preserved.'
