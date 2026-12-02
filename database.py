@@ -133,10 +133,10 @@ def restore_database(backup_path):
             )
 
     # Open the backup without allowing changes to it.
-    with sqlite3.connect(
+    with closing(sqlite3.connect(
         backup_path.as_uri() + "?mode=ro",
         uri=True
-    ) as source:
+    )) as source:
 
         validate_database(source)
 
@@ -149,11 +149,11 @@ def restore_database(backup_path):
 
         try:
             # Copy the selected backup into the temporary database.
-            with sqlite3.connect(temp_path) as destination:
+            with closing(sqlite3.connect(temp_path)) as destination:
                 source.backup(destination)
 
             # Verify the temporary copy before using it.
-            with sqlite3.connect(temp_path) as restored:
+            with closing(sqlite3.connect(temp_path)) as restored:
                 validate_database(restored)
 
             # Create a unique safety backup of current data.
