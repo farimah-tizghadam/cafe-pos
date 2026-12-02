@@ -30,10 +30,11 @@ try {
         '--hidden-import', 'keyring.backends.Windows', '--add-data', 'assets/fonts;assets/fonts',
         'gui.py'
     ))
-    Invoke-Checked $buildPython ($common + @('--onefile', '--name', 'CafePOSRestore', 'restore_worker.py'))
+    Invoke-Checked $buildPython ($common + @('--onefile', '--name', 'CafePOSRestore', '--collect-data', 'customtkinter',
+        '--add-data', 'assets/fonts;assets/fonts', 'restore_worker.py'))
     Invoke-Checked $buildPython @('packaging/windows/collect-notices.py', 'dist/CafePOS/licenses')
     Invoke-Checked $InnoCompiler @('packaging\windows\CafePOS.iss')
-    $installer = Get-Item 'dist\installer\CafePOS-1.1.0-Setup.exe'
+    $installer = Get-Item 'dist\installer\CafePOS-1.1.1-Setup.exe'
     $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $($installer.Name)" | Set-Content -Encoding ascii (Join-Path $installer.DirectoryName 'SHA256SUMS.txt')
     Write-Host "Built $($installer.FullName)"

@@ -1,7 +1,7 @@
 # Run only on a disposable Windows build runner.
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$installer = Join-Path $repo 'dist\installer\CafePOS-1.1.0-Setup.exe'
+$installer = Join-Path $repo 'dist\installer\CafePOS-1.1.1-Setup.exe'
 $python = Join-Path $repo 'build\windows-venv\Scripts\python.exe'
 $temp = Join-Path $env:RUNNER_TEMP ("CafePOS smoke " + [guid]::NewGuid().ToString('N'))
 $program = Join-Path $temp 'Program'
@@ -12,8 +12,8 @@ $database = Join-Path $data 'cafe.db'
 $pos = $null
 $worker = $null
 
-function Install-CafePOS {
-    $result = Start-Process $installer -Wait -PassThru -ArgumentList @(
+function Install-CafePOS([string]$setup = $installer) {
+    $result = Start-Process $setup -Wait -PassThru -ArgumentList @(
         '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=desktopicon', "/DIR=`"$program`""
     )
     if ($result.ExitCode -ne 0) {
@@ -82,7 +82,18 @@ try {
     $worker.WaitForExit()
     Test-Database 'retained'
 
+    $previousSetup = Join-Path $temp 'CafePOS-1.1.0-Setup.exe'
+    Invoke-WebRequest -Uri 'https://github.com/farimah-tizghadam/cafe-pos/releases/download/v1.1.0-windows/CafePOS-1.1.0-Setup.exe' -OutFile $previousSetup
+    $previousHash = (Get-FileHash $previousSetup -Algorithm SHA256).Hash
+    if ($previousHash -ne '06ac7cce2e2dfe1a70c579791adb71135d6291c564ce691df0d81221b3cf9f93') {
+        throw 'The previously released installer failed checksum verification.'
+    }
+    Install-CafePOS $previousSetup
+    Test-Database 'retained'
     Install-CafePOS
+    if ((Get-Content (Join-Path $program 'VERSION.txt') -Raw).Trim() -ne 'CAFEPOS-WINDOWS-1.1.1') {
+        throw 'Upgrade did not install the new version.'
+    }
     Test-Database 'retained'
     $uninstaller = Join-Path $program 'unins000.exe'
     $result = Start-Process $uninstaller -Wait -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
@@ -90,7 +101,7 @@ try {
         throw "Uninstallation did not complete successfully ($($result.ExitCode))."
     }
     Test-Database 'retained'
-    Write-Host 'Passed installation, shortcuts, first launch, restore, reinstall and uninstall retention.'
+    Write-Host 'Passed installation, shortcuts, first launch, restore, 1.1.0-to-1.1.1 upgrade and uninstall retention.'
 } finally {
     if ($pos -and !$pos.HasExited) { Stop-Process -Id $pos.Id -Force }
     if ($worker -and !$worker.HasExited) {

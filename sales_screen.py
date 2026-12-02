@@ -11,17 +11,9 @@ from PIL import Image, ImageOps
 from database import connect, get_database_path
 from ui_assets import font_family, icon_image, load_cafe_logo, money, persian_digits, persian_display
 
-CREAM = ("#F7F5F0", "#171E1A")
-WHITE = ("#FFFFFF", "#222D27")
-SOFT = ("#F1F5F1", "#29382F")
-TEXT = ("#263B32", "#EDF3ED")
-MUTED = ("#5D6E64", "#B4C0B7")
-LINE = ("#E7EAE3", "#3B4A40")
-FOREST = ("#263B32", "#B8D9BF")
-ON_FOREST = ("#FFFFFF", "#15241A")
-FOREST_HOVER = ("#354F43", "#A4CAA9")
-DANGER = ("#A44943", "#F3A59B")
-ICON = ("#3B594B", "#D4E9D9")
+from ui_palette import CREAM, WHITE, SOFT, TEXT, MUTED, LINE, FOREST, ON_FOREST, FOREST_HOVER, DANGER, ICON
+from ui_theme import apply_theme
+
 CHIPS = [
     (("#EFE3D8", "#48382E"), ("#674C3B", "#EDD6C5")),
     (("#E7ECDB", "#364530"), ("#3F572E", "#D5E7BE")),
@@ -155,7 +147,7 @@ class SalesScreen:
                 button.pack(fill="x", padx=3, pady=2)
                 self.actions[key] = button
 
-        self.theme_button = self.button(sidebar, "حالت تیره", self.toggle_theme,
+        self.theme_button = self.button(sidebar, ("حالت روشن" if ctk.get_appearance_mode() == "Dark" else "حالت تیره"), self.toggle_theme,
                                         icon=self.icon("theme", size=17))
         self.theme_button.grid(row=2, column=0, padx=12, pady=12, sticky="ew")
 
@@ -240,7 +232,7 @@ class SalesScreen:
         self.brand_name.configure(text=self.display(name))
 
     def set_cash_status(self, session):
-        text = "صندوق بسته است" if session is None else f"صندوق باز است · شیفت {persian_digits(session)}"
+        text = "صندوق بسته است" if session is None else f"صندوق باز است · نوبت کاری {persian_digits(session)}"
         self.cash_status.configure(text=self.display(text), text_color=DANGER if session is None else TEXT)
 
     def set_sync_status(self, status):
@@ -254,7 +246,7 @@ class SalesScreen:
 
     def toggle_theme(self):
         dark = ctk.get_appearance_mode() == "Light"
-        ctk.set_appearance_mode("Dark" if dark else "Light")
+        apply_theme(self.root, "Dark" if dark else "Light", persist=True)
         self.theme_button.configure(text=self.display("حالت روشن" if dark else "حالت تیره"))
 
     def set_catalog(self, catalog):

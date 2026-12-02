@@ -1,5 +1,11 @@
+from date_picker import pick_date
+from jalali_calendar import format_date, format_timestamp, parse_date
+from ui_assets import persian_digits
+from ui_assets import font_family
+from ui_theme import Window, messagebox, Label, Frame, simpledialog, color, pack_scrollable
+from ui_palette import FOREST
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog, simpledialog
+from tkinter import ttk, filedialog
 import csv
 
 from database import (
@@ -16,21 +22,20 @@ from database import (
     get_refunds_by_method_and_date,
     refund_direct_sale,
     refund_table_bill,
-    is_sale_refunded,
+    get_sale_refund_time,
 )
 
 from datetime import date
 
 
-class SalesReport(tk.Toplevel):
+class SalesReport(Window):
 
     def __init__(self, parent):
         super().__init__(parent)
 
         self.title("گزارش فروش")
-        self.geometry("950x850")
+        self.geometry("980x720")
         self.minsize(750, 550)
-        self.configure(bg="#f4f5f7")
 
         self.transient(parent)
         self.grab_set()
@@ -38,6 +43,7 @@ class SalesReport(tk.Toplevel):
         self.session_options = {}
         self.selected_session_id = None
         self.report_mode = "shift"
+        self.refund_dates = {}
 
         self.build_interface()
         self.refresh_report()
@@ -45,51 +51,45 @@ class SalesReport(tk.Toplevel):
 
     def build_interface(self):
         # Title
-        tk.Label(
+        Label(
             self,
             text="گزارش فروش کافه",
-            font=("Tahoma", 19, "bold"),
-            bg="#f4f5f7",
-            fg="#172554"
-        ).pack(pady=15)
+            font=(font_family(self), 19, "bold"),
+        ).pack(pady=(8, 2))
 
-        self.session_label = tk.Label(
+        self.session_label = Label(
             self,
             text="",
-            font=("Tahoma", 11),
-            bg="#f4f5f7"
+            font=(font_family(self), 11),
         )
         self.session_label.pack()
 
-        self.summary_label = tk.Label(
+        self.summary_label = Label(
             self,
             text="",
-            font=("Tahoma", 13, "bold"),
-            bg="#f4f5f7",
-            fg="#15803d"
+            font=(font_family(self), 13, "bold"),
+            fg=color(FOREST)
         )
-        self.summary_label.pack(pady=10)
+        self.summary_label.pack(pady=2)
 
 
         # shift selector
-        selector_frame = tk.Frame(
+        selector_frame = Frame(
             self,
-            bg="#f4f5f7"
         )
-        selector_frame.pack(pady=10)
+        selector_frame.pack(pady=4)
 
-        tk.Label(
+        Label(
             selector_frame,
-            text="انتخاب شیفت:",
-            font=("Tahoma", 11),
-            bg="#f4f5f7"
+            text="انتخاب نوبت کاری:",
+            font=(font_family(self), 11),
         ).pack(side="right", padx=8)
 
         self.session_combo = ttk.Combobox(
             selector_frame,
             state="readonly",
-            font=("Tahoma", 11),
-            width=45,
+            font=(font_family(self), 11),
+            width=78,
             justify="right"
         )
         self.session_combo.pack(side="right")
@@ -99,113 +99,82 @@ class SalesReport(tk.Toplevel):
             self.on_session_selected
         )
 
-        #sort by date
-        
-        date_frame = tk.Frame(self, bg='#f4f5f7')
-        date_frame.pack(pady=10)
+        date_frame = Frame(self)
+        date_frame.pack(pady=5)
+        for title, attribute in (("از تاریخ", "start_date_entry"), ("تا تاریخ", "end_date_entry")):
+            Label(date_frame, text=title).pack(side="right", padx=(12, 4))
+            entry = ttk.Entry(date_frame, width=13, justify="center")
+            entry.insert(0, format_date(date.today()))
+            entry.pack(side="right")
+            entry.bind("<Return>", lambda _event: self.show_date_report())
+            setattr(self, attribute, entry)
+            ttk.Button(date_frame, text="تقویم", command=lambda field=entry: pick_date(self, field)
+                       ).pack(side="right", padx=4)
+        ttk.Button(date_frame, text="گزارش بازهٔ زمانی", command=self.show_date_report,
+                   style="Primary.TButton").pack(side="right", padx=8)
 
-        tk.Label(
-            date_frame,
-            text="از تاریخ:",
-            bg="#f4f5f7"
-        ).pack(side="right", padx=5)
-
-
-        self.start_date_entry = ttk.Entry(
-            date_frame,
-            width=14,
-            justify="center"
-        )
-
-        self.start_date_entry.pack(side="right", padx=5)
-        self.start_date_entry.insert(0, date.today().isoformat())
-
-        tk.Label(
-            date_frame,
-            text="تا تاریخ:",
-            bg="#f4f5f7"
-        ).pack(side="right", padx=5)
-
-        self.end_date_entry = ttk.Entry(
-            date_frame,
-            width=14,
-            justify="center"
-        )
-
-        self.end_date_entry.pack(side="right", padx=5)
-        self.end_date_entry.insert(0, date.today().isoformat())
-
-        ttk.Button(
-            date_frame,
-            text="نمایش گزارش تاریخ",
-            command=self.show_date_report
-        ).pack(side="right", padx=10)
-
-
-        ttk.Button(
-            date_frame,
-            text="نمایش گزارش شیفت",
-            command=self.show_selected_shift
-        ).pack(side="right", padx=10)
-        
-        action_frame = tk.Frame(
+        action_frame = Frame(
             self,
-            bg="#f4f5f7"
         )
-        action_frame.pack(pady=8)
+        action_frame.pack(pady=2)
 
-        self.refund_button = tk.Button(
+        ttk.Button(action_frame, text="گزارش نوبت کاری", command=self.show_selected_shift
+                   ).pack(side="right", padx=5)
+        self.refund_button = ttk.Button(
             action_frame,
             text="بازپرداخت فروش",
             command=self.refund_selected_sale,
-            font=("Tahoma", 11, "bold"),
-            bg="#fee2e2",
-            fg="#991b1b",
-            padx=15,
-            pady=6
+            style="Danger.TButton",
         )
 
-        self.refund_button.pack(side="right", pady=8)
+        self.refund_button.pack(side="right", pady=2)
 
-        tk.Button(
+        ttk.Button(
             action_frame,
             text="به‌روزرسانی گزارش",
             command=self.refresh_report,
-            font=("Tahoma", 11),
-            bg="#e2e8f0",
-            fg="#172554",
-            padx=15,
-            pady=6
         ).pack(side="right", padx=8)
 
-        tk.Button(
+        ttk.Button(
             action_frame,
             text="خروجی اکسل (CSV)",
             command=self.export_csv,
-            font=("Tahoma", 11),
-            padx=15,
-            pady=6
         ).pack(side="right", padx=8)
 
-        # Orders table
-        orders_frame = ttk.LabelFrame(
-            self,
-            text="سفارش‌ها",
-            padding=10
+        summary_frame = ttk.Frame(self, padding=(12, 4))
+        summary_frame.pack(side="bottom", fill="x", padx=20)
+        self.refund_date_label = ttk.Label(summary_frame, anchor="e")
+        self.refund_date_label.pack(fill="x")
+
+        self.report_total_label = Label(
+            summary_frame,
+            text="مجموع فروش نوبت کاری: ۰ تومان",
+            font=(font_family(self), 12, "bold"),
+            fg=color(FOREST),
+            anchor="e",
         )
-        orders_frame.pack(
-            fill="both",
-            expand=True,
-            padx=20,
-            pady=4
-        )
+
+        self.report_total_label.pack(fill="x", pady=(2, 0))
+        self.report_total_label.bind("<Configure>", lambda event: self.report_total_label.configure(
+            wraplength=max(200, event.width - 8)))
+
+
+        tables = ttk.Frame(self)
+        tables.pack(fill="both", expand=True, padx=20)
+        tables.columnconfigure(0, weight=1)
+        tables.rowconfigure(0, weight=3, uniform="report")
+        tables.rowconfigure(1, weight=2, uniform="report")
+
+        orders_frame = ttk.LabelFrame(tables, text="سفارش‌ها", padding=6)
+        orders_frame.grid(row=0, column=0, sticky="nsew", pady=3)
 
         self.orders_table = ttk.Treeview(
             orders_frame,
             columns=("id", "total", "created", "payment_method", "status"),
+            displaycolumns=("status", "payment_method", "created", "total", "id"),
             show="headings",
             selectmode="browse",
-            height=5
+            height=3
         )
 
         self.orders_table.heading(
@@ -240,39 +209,29 @@ class SalesReport(tk.Toplevel):
             "status", width=130, anchor="center"
         )
 
-        self.orders_table.pack(
-            fill="both",
-            expand=True
-        )
+        pack_scrollable(self.orders_table, orders_frame)
 
         self.orders_table.bind(
             "<<TreeviewSelect>>",
             self.show_order_items
         )
 
-        # Order details
-        details_frame = ttk.LabelFrame(
-            self,
-            text="جزئیات سفارش انتخاب‌شده",
-            padding=10
-        )
-        details_frame.pack(
-            fill="both",
-            expand=True,
-            padx=20,
-            pady=4
-        )
+        details_frame = ttk.LabelFrame(tables, text="جزئیات سفارش انتخاب‌شده", padding=6)
+        details_frame.grid(row=1, column=0, sticky="nsew", pady=3)
 
+        details_rows = ttk.Frame(details_frame)
+        details_rows.pack(fill="both", expand=True)
         self.details_table = ttk.Treeview(
-            details_frame,
+            details_rows,
             columns=(
                 "name",
                 "quantity",
                 "price",
                 "subtotal"
             ),
+            displaycolumns=("subtotal", "price", "quantity", "name"),
             show="headings",
-            height=4
+            height=2
         )
 
         for key, title, width in (
@@ -290,31 +249,7 @@ class SalesReport(tk.Toplevel):
                 anchor="center"
             )
 
-        self.details_table.pack(
-            fill="both",
-            expand=True
-        )
-
-        self.report_total_label = tk.Label(
-            details_frame,
-            text="مجموع فروش شیفت: ۰ تومان",
-            font=("Tahoma", 12, "bold"),
-            fg="#15803d"
-        )
-
-        self.report_total_label.pack(
-            pady=(10, 0)
-        )
-
-        buttons_frame = tk.Frame(
-            self,
-            bg="#f4f5f7"
-        )
-
-        buttons_frame.pack(pady=8)
-
-
-        
+        pack_scrollable(self.details_table, details_rows)
 
     def refresh_shifts(self):
         try:
@@ -322,7 +257,7 @@ class SalesReport(tk.Toplevel):
         except Exception as error:
             messagebox.showerror(
                 "خطا",
-                f"دریافت شیفت‌ها ناموفق بود:\n{error}",
+                f"دریافت نوبت‌های کاری ناموفق بود:\n{error}",
                 parent=self
             )
             return
@@ -331,11 +266,12 @@ class SalesReport(tk.Toplevel):
         labels = []
 
         for session_id, status, opened_at, closed_at in sessions:
-            state = "باز" if status == 1 else "بسته"
+            state = "فعال" if status == 1 else "پایان‌یافته"
 
             label = (
-                f"شیفت {session_id} | {state}"
-                f" | شروع: {opened_at}"
+                f"نوبت کاری {persian_digits(session_id)} · {state}"
+                f" | آغاز: {format_timestamp(opened_at)}"
+                + (f" | پایان: {format_timestamp(closed_at)}" if closed_at else "")
             )
 
             labels.append(label)
@@ -375,6 +311,8 @@ class SalesReport(tk.Toplevel):
 
 
     def show_session_orders(self):
+        self.refund_date_label.configure(text="")
+        self.refund_dates.clear()
         self.orders_table.delete(
             *self.orders_table.get_children()
         )
@@ -385,7 +323,7 @@ class SalesReport(tk.Toplevel):
 
         if self.selected_session_id is None:
             self.session_label.config(
-                text="هیچ شیفتی ثبت نشده است."
+                text="هنوز نوبت کاری ثبت نشده است."
             )
             self.summary_label.config(
                 text="تعداد فروش‌ها: ۰ | مجموع فروش: ۰ تومان"
@@ -417,53 +355,15 @@ class SalesReport(tk.Toplevel):
             self.selected_session_id
         )
 
-        cash_refunds = refund_methods["cash"]
-        card_refunds = refund_methods["card"]
-        unknown_refunds = refund_methods["unknown"]
-
-        cash_total = sum(
-            sale[3] for sale in sales
-            if sale[5] == "cash"
-        )
-
-        card_total = sum(
-            sale[3] for sale in sales
-            if sale[5] == "card"
-        )
-
-        unknown_total = sum(
-            sale[3] for sale in sales
-            if sale[5] not in ("cash", "card")
-        )
-
-        self.report_total_label.config(
-            text=(
-                f"فروش پس از تخفیف: {total_sales:,} تومان\n"
-                f"فروش نقدی: {cash_total:,} | "
-                f"فروش کارت: {card_total:,} | "
-                f"نامشخص: {unknown_total:,} تومان\n\n"
-
-                f"بازپرداخت نقدی: {cash_refunds:,} | "
-                f"بازپرداخت کارت: {card_refunds:,} | "
-                f"نامشخص: {unknown_refunds:,} تومان\n"
-
-                f"مجموع بازپرداخت‌ها: {refund_total:,} تومان\n\n"
-
-                f"خالص نقدی: {cash_total - cash_refunds:,} | "
-                f"خالص کارت: {card_total - card_refunds:,} | "
-                f"خالص نامشخص: {unknown_total - unknown_refunds:,} تومان\n"
-
-                f"فروش خالص کل: {net_sales:,} تومان"
-            )
-        )
+        self.show_totals(sales, refund_methods, total_sales, refund_total, net_sales)
 
         if not sales:
             self.session_label.config(
-                text=f"شیفت {self.selected_session_id} - فروشی ثبت نشده است"
+                text=f"نوبت کاری {self.selected_session_id} - فروشی ثبت نشده است"
             )
         else:
             self.session_label.config(
-                text=f"شماره شیفت: {self.selected_session_id}"
+                text=f"شماره نوبت کاری: {self.selected_session_id}"
             )
 
         self.summary_label.config(
@@ -483,14 +383,16 @@ class SalesReport(tk.Toplevel):
                 payment_text = "نامشخص"
 
             if sale_type == "table":
-                display_id = f"{table_name} - صورتحساب {sale_id}"
+                display_id = f"{table_name} - صورت‌حساب {sale_id}"
                 row_id = f"table:{sale_id}"
             else:
                 display_id = f"سفارش {sale_id}"
                 row_id = f"order:{sale_id}"
 
-            refunded = is_sale_refunded(sale_type, sale_id)
-            status_text = "بازپرداخت‌شده" if refunded else "پرداخت‌شده"
+            refunded_at = get_sale_refund_time(sale_type, sale_id)
+            if refunded_at:
+                self.refund_dates[row_id] = format_timestamp(refunded_at)
+            status_text = "بازپرداخت‌شده" if refunded_at else "پرداخت‌شده"
 
             self.orders_table.insert(
                 "",
@@ -499,15 +401,35 @@ class SalesReport(tk.Toplevel):
                 values=(
                     display_id,
                     f"{total:,}",
-                    sale_time,
+                    format_timestamp(sale_time),
                     payment_text,
                     status_text,
                 )
             )
 
 
+    def show_totals(self, sales, refunds, gross, total_refunds, net):
+        methods = {"cash": 0, "card": 0, "unknown": 0}
+        for sale in sales:
+            method = sale[5]
+            methods[method if method in ("cash", "card") else "unknown"] += sale[3]
+
+        def breakdown(title, total, values):
+            return persian_digits(
+                f"{title}: {total:,} تومان  |  نقدی: {values['cash']:,}  |  "
+                f"کارت: {values['card']:,}  |  نامشخص: {values['unknown']:,}"
+            )
+
+        self.report_total_label.configure(text="\n".join((
+            breakdown("فروش پس از تخفیف", gross, methods),
+            breakdown("بازپرداخت", total_refunds, refunds),
+            breakdown("فروش خالص", net, {method: value - refunds[method] for method, value in methods.items()}),
+        )))
+
     def show_order_items(self, event=None):
         selected = self.orders_table.selection()
+        refund_date = self.refund_dates.get(selected[0]) if selected else None
+        self.refund_date_label.configure(text=f"زمان بازپرداخت: {refund_date}" if refund_date else "")
 
         self.details_table.delete(
             *self.details_table.get_children()
@@ -553,13 +475,13 @@ class SalesReport(tk.Toplevel):
         end_text = self.end_date_entry.get().strip()
 
         try:
-            start = date.fromisoformat(start_text)
-            end = date.fromisoformat(end_text)
+            start = parse_date(start_text)
+            end = parse_date(end_text)
 
         except ValueError:
             messagebox.showerror(
                 "خطا",
-                "تاریخ را به صورت YYYY-MM-DD وارد کنید.",
+                "تاریخ شمسی را مانند ۱۴۰۵/۰۱/۰۱ وارد کنید.",
                 parent=self
             )
             return
@@ -588,6 +510,8 @@ class SalesReport(tk.Toplevel):
 
         self.report_mode = "date"
 
+        self.refund_date_label.configure(text="")
+        self.refund_dates.clear()
         self.orders_table.delete(
             *self.orders_table.get_children()
         )
@@ -609,48 +533,10 @@ class SalesReport(tk.Toplevel):
             end.isoformat()
         )
 
-        cash_refunds = refund_methods["cash"]
-        card_refunds = refund_methods["card"]
-        unknown_refunds = refund_methods["unknown"]
-
-        cash_total = sum(
-            sale[3] for sale in sales
-            if sale[5] == "cash"
-        )
-
-        card_total = sum(
-            sale[3] for sale in sales
-            if sale[5] == "card"
-        )
-
-        unknown_total = sum(
-            sale[3] for sale in sales
-            if sale[5] not in ("cash", "card")
-        )
-
-        self.report_total_label.config(
-            text=(
-                f"فروش پس از تخفیف: {total_sales:,} تومان\n"
-                f"فروش نقدی: {cash_total:,} | "
-                f"فروش کارت: {card_total:,} | "
-                f"نامشخص: {unknown_total:,} تومان\n\n"
-
-                f"بازپرداخت نقدی: {cash_refunds:,} | "
-                f"بازپرداخت کارت: {card_refunds:,} | "
-                f"نامشخص: {unknown_refunds:,} تومان\n"
-
-                f"مجموع بازپرداخت‌ها: {refund_total:,} تومان\n\n"
-
-                f"خالص نقدی: {cash_total - cash_refunds:,} | "
-                f"خالص کارت: {card_total - card_refunds:,} | "
-                f"خالص نامشخص: {unknown_total - unknown_refunds:,} تومان\n"
-
-                f"فروش خالص کل: {net_sales:,} تومان"
-            )
-        )
+        self.show_totals(sales, refund_methods, total_sales, refund_total, net_sales)
 
         self.session_label.config(
-            text=f"گزارش از {start} تا {end}"
+            text=f"گزارش از {format_date(start)} تا {format_date(end)}"
         )
 
         self.summary_label.config(
@@ -670,14 +556,16 @@ class SalesReport(tk.Toplevel):
                 payment_text = "نامشخص"
             
             if sale_type == "table":
-                display_id = f"{table_name} - صورتحساب {sale_id}"
+                display_id = f"{table_name} - صورت‌حساب {sale_id}"
                 row_id = f"table:{sale_id}"
             else:
                 display_id = f"سفارش {sale_id}"
                 row_id = f"order:{sale_id}"
 
-            refunded = is_sale_refunded(sale_type, sale_id)
-            status_text = "بازپرداخت‌شده" if refunded else "پرداخت‌شده"
+            refunded_at = get_sale_refund_time(sale_type, sale_id)
+            if refunded_at:
+                self.refund_dates[row_id] = format_timestamp(refunded_at)
+            status_text = "بازپرداخت‌شده" if refunded_at else "پرداخت‌شده"
 
             self.orders_table.insert(
                 "",
@@ -686,7 +574,7 @@ class SalesReport(tk.Toplevel):
                 values=(
                     display_id,
                     f"{total:,}",
-                    sale_time,
+                    format_timestamp(sale_time),
                     payment_text,
                     status_text,
                 )
@@ -700,8 +588,8 @@ class SalesReport(tk.Toplevel):
 
         if session_id is None:
             messagebox.showwarning(
-                "انتخاب شیفت",
-                "لطفاً ابتدا یک شیفت انتخاب کنید.",
+                "انتخاب نوبت کاری",
+                "لطفاً ابتدا یک نوبت کاری انتخاب کنید.",
                 parent=self
             )
             return
@@ -717,7 +605,7 @@ class SalesReport(tk.Toplevel):
         if not sale_rows:
             messagebox.showinfo(
                 "خروجی گزارش",
-                "فروشی برای خروجی گرفتن وجود ندارد.",
+                "فروشی برای خروجی وجود ندارد.",
                 parent=self
             )
             return
@@ -752,7 +640,8 @@ class SalesReport(tk.Toplevel):
                         "",
                         "",
                         "",
-                        sale_total
+                        sale_total,
+                        self.refund_dates.get(row_id, ""),
                     ])
                     continue
 
@@ -766,7 +655,8 @@ class SalesReport(tk.Toplevel):
                         quantity,
                         price,
                         quantity * price,
-                        sale_total if index == 0 else ""
+                        sale_total if index == 0 else "",
+                        self.refund_dates.get(row_id, ""),
                     ])
 
         except Exception as error:
@@ -806,7 +696,8 @@ class SalesReport(tk.Toplevel):
                     "تعداد",
                     "قیمت واحد (تومان)",
                     "مبلغ ردیف (تومان)",
-                    "جمع فروش (تومان)"
+                    "جمع فروش (تومان)",
+                    "زمان بازپرداخت"
                 ])
 
                 writer.writerows(export_rows)
@@ -876,7 +767,7 @@ class SalesReport(tk.Toplevel):
             "دلیل بازپرداخت",
             (
                 f"فروش: {sale_name}\n"
-                f"مبلغ: {sale_amount} تومان\n\n"
+                f"مبلغ: {sale_amount} تومان\n"
                 "دلیل بازپرداخت را وارد کنید:"
             ),
             parent=self
@@ -896,7 +787,7 @@ class SalesReport(tk.Toplevel):
             )
             return
 
-        payment_window = tk.Toplevel(self)
+        payment_window = Window(self)
         payment_window.title("روش بازپرداخت")
         payment_window.geometry("320x190")
         payment_window.transient(self)
@@ -905,20 +796,20 @@ class SalesReport(tk.Toplevel):
         selected_method = tk.StringVar(value="card")
         method_confirmed = {"value": False}
 
-        tk.Label(
+        Label(
             payment_window,
             text="مبلغ چگونه بازپرداخت می‌شود؟",
-            font=("Tahoma", 11)
+            font=(font_family(self), 11)
         ).pack(pady=12)
 
-        tk.Radiobutton(
+        ttk.Radiobutton(
             payment_window,
             text="کارت",
             variable=selected_method,
             value="card"
         ).pack()
 
-        tk.Radiobutton(
+        ttk.Radiobutton(
             payment_window,
             text="نقدی",
             variable=selected_method,

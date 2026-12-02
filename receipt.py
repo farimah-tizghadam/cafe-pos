@@ -1,5 +1,8 @@
+from jalali_calendar import format_timestamp
+from ui_assets import font_family
+from ui_theme import Window, messagebox, Label, Text
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
 from database import get_cafe_settings
 from printer import (
     create_professional_receipt,
@@ -11,7 +14,7 @@ from PIL import Image, ImageTk
 
 
 def show_receipt_preview(parent, receipt_text, receipt_data=None):
-    window = tk.Toplevel(parent)
+    window = Window(parent)
     window.title("پیش‌نمایش رسید")
     window.geometry("400x550")
     window.minsize(320, 400)
@@ -27,10 +30,10 @@ def show_receipt_preview(parent, receipt_text, receipt_data=None):
         )
     # Show the separate café heading only for the old text preview
     if receipt_data is None:
-        tk.Label(
+        Label(
             window,
             text=settings["cafe_name"],
-            font=("Tahoma", 18, "bold")
+            font=(font_family(window), 18, "bold")
         ).pack(pady=15)
 
     # Container for receipt and scrollbar
@@ -93,9 +96,9 @@ def show_receipt_preview(parent, receipt_text, receipt_data=None):
 
     else:
         # Keep the original text preview as a fallback
-        receipt_box = tk.Text(
+        receipt_box = Text(
             receipt_frame,
-            font=("Tahoma", 11),
+            font=(font_family(window), 11),
             wrap="word",
             padx=15,
             pady=15,
@@ -163,6 +166,7 @@ def show_receipt_preview(parent, receipt_text, receipt_data=None):
     ttk.Button(
         button_frame,
         text="چاپ رسید",
+        style="Primary.TButton",
         command=print_receipt
     ).pack(side="right", padx=5)
 
@@ -199,7 +203,7 @@ def format_receipt(receipt):
     lines.extend([
         "────────────────────",
         f"شماره رسید: {receipt['receipt_number']}",
-        f"تاریخ: {receipt['date']}"
+        f"تاریخ: {format_timestamp(receipt['date'])}"
     ])
 
 

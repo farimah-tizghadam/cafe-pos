@@ -1845,7 +1845,7 @@ def add_payment_method_to_orders():
 
 
 
-def is_sale_refunded(sale_type, sale_id):
+def get_sale_refund_time(sale_type, sale_id):
     conn = connect()
 
     try:
@@ -1853,14 +1853,14 @@ def is_sale_refunded(sale_type, sale_id):
 
         if sale_type == "order":
             cursor.execute("""
-                SELECT 1
+                SELECT refunded_at
                 FROM refunds
                 WHERE order_id = ?
             """, (sale_id,))
 
         elif sale_type == "table":
             cursor.execute("""
-                SELECT 1
+                SELECT refunded_at
                 FROM refunds
                 WHERE bill_id = ?
             """, (sale_id,))
@@ -1868,10 +1868,15 @@ def is_sale_refunded(sale_type, sale_id):
         else:
             raise ValueError("نوع فروش نامعتبر است.")
 
-        return cursor.fetchone() is not None
+        row = cursor.fetchone()
+        return row[0] if row else None
 
     finally:
         conn.close()
+
+
+def is_sale_refunded(sale_type, sale_id):
+    return get_sale_refund_time(sale_type, sale_id) is not None
 
 
 def refund_direct_sale(order_id, reason, payment_method):

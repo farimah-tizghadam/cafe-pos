@@ -1,5 +1,6 @@
-import tkinter as tk
-from tkinter import ttk, messagebox, simpledialog
+from ui_assets import font_family
+from ui_theme import Window, messagebox, simpledialog, pack_scrollable
+from tkinter import ttk
 
 from database import (
     add_cafe_table,
@@ -10,7 +11,7 @@ from database import (
 
 
 def show_table_management(parent):
-    window = tk.Toplevel(parent)
+    window = Window(parent)
     window.title("تنظیمات میزها")
     window.geometry("540x470")
     window.minsize(450, 350)
@@ -22,7 +23,7 @@ def show_table_management(parent):
     ttk.Label(
         frame,
         text="مدیریت میزهای کافه",
-        font=("Tahoma", 16, "bold")
+        font=(font_family(window), 16, "bold")
     ).pack(pady=(0, 15))
 
     columns = ("name", "status", "bill")
@@ -30,19 +31,20 @@ def show_table_management(parent):
     tree = ttk.Treeview(
         frame,
         columns=columns,
+        displaycolumns=("bill", "status", "name"),
         show="headings",
         selectmode="browse"
     )
 
     tree.heading("name", text="نام میز")
     tree.heading("status", text="وضعیت")
-    tree.heading("bill", text="صورتحساب")
+    tree.heading("bill", text="صورت‌حساب")
 
     tree.column("name", width=180, anchor="center")
     tree.column("status", width=110, anchor="center")
     tree.column("bill", width=120, anchor="center")
 
-    tree.pack(fill="both", expand=True)
+    pack_scrollable(tree, frame)
 
     def refresh():
         for item in tree.get_children():
@@ -142,6 +144,7 @@ def show_table_management(parent):
     ttk.Button(
         buttons,
         text="افزودن میز",
+        style="Primary.TButton",
         command=add_table
     ).pack(side="right", padx=4)
 

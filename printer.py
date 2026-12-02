@@ -1,3 +1,4 @@
+from jalali_calendar import format_timestamp
 import win32print
 
 
@@ -23,7 +24,8 @@ def get_default_printer():
 
 def show_printer_selection(parent):
     import tkinter as tk
-    from tkinter import ttk, messagebox
+    from tkinter import ttk
+    from ui_theme import Window, messagebox
 
     printers = get_installed_printers()
 
@@ -35,7 +37,7 @@ def show_printer_selection(parent):
         )
         return None
 
-    window = tk.Toplevel(parent)
+    window = Window(parent)
     window.title("انتخاب چاپگر")
     window.geometry("400x180")
     window.transient(parent)
@@ -165,12 +167,16 @@ def create_professional_receipt(details, paper_width=80):
     image = Image.new("RGB", (width, estimated_height), "white")
     draw = ImageDraw.Draw(image)
 
-    title_font = ImageFont.truetype(
-        "C:/Windows/Fonts/tahomabd.ttf", 36
-    )
-    normal_font = ImageFont.truetype(
-        "C:/Windows/Fonts/tahoma.ttf", 23
-    )
+    from ui_assets import FONT_DIR
+
+    def receipt_font(system_font, bundled_font, size):
+        try:
+            return ImageFont.truetype(system_font, size)
+        except OSError:
+            return ImageFont.truetype(str(FONT_DIR / bundled_font), size)
+
+    title_font = receipt_font("C:/Windows/Fonts/tahomabd.ttf", "Vazirmatn-Bold.ttf", 36)
+    normal_font = receipt_font("C:/Windows/Fonts/tahoma.ttf", "Vazirmatn-Regular.ttf", 23)
 
     def persian(text):
         return get_display(arabic_reshaper.reshape(str(text)))
@@ -212,7 +218,7 @@ def create_professional_receipt(details, paper_width=80):
     # Receipt number and date
     info_lines = [
         f"شماره رسید: {details['receipt_number']}",
-        f"تاریخ: {details['date']}"
+        f"تاریخ: {format_timestamp(details['date'])}"
     ]
 
     if details.get("table_name"):
@@ -278,20 +284,14 @@ def create_professional_receipt(details, paper_width=80):
         max_width = name_x - quantity_x - 45
 
         for size in range(23, 13, -1):
-            font = ImageFont.truetype(
-                "C:/Windows/Fonts/tahoma.ttf",
-                size
-            )
+            font = receipt_font("C:/Windows/Fonts/tahoma.ttf", "Vazirmatn-Regular.ttf", size)
 
             text = persian(name)
 
             if draw.textlength(text, font=font) <= max_width:
                 return font
 
-        return ImageFont.truetype(
-            "C:/Windows/Fonts/tahoma.ttf",
-            14
-        )
+        return receipt_font("C:/Windows/Fonts/tahoma.ttf", "Vazirmatn-Regular.ttf", 14)
 
     for name, quantity, price in details["items"]:
         item_total = quantity * price
@@ -401,10 +401,7 @@ def create_professional_receipt(details, paper_width=80):
         is_total = label == "مبلغ پرداختی"
 
         if is_total and paper_width == 58:
-            font = ImageFont.truetype(
-                "C:/Windows/Fonts/tahomabd.ttf",
-                23
-            )
+            font = receipt_font("C:/Windows/Fonts/tahomabd.ttf", "Vazirmatn-Bold.ttf", 23)
         else:
             font = title_font if is_total else normal_font
 

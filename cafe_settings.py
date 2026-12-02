@@ -1,5 +1,7 @@
+from ui_assets import font_family
+from ui_theme import Window, messagebox
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
 
 from database import get_cafe_settings, update_cafe_settings
 
@@ -7,7 +9,7 @@ from database import get_cafe_settings, update_cafe_settings
 def show_cafe_settings(parent):
     settings = get_cafe_settings()
 
-    window = tk.Toplevel(parent)
+    window = Window(parent)
     window.title("تنظیمات کافه")
     window.geometry("450x430")
     window.resizable(False, False)
@@ -20,7 +22,7 @@ def show_cafe_settings(parent):
     ttk.Label(
         frame,
         text="تنظیمات کافه",
-        font=("Tahoma", 16, "bold")
+        font=(font_family(window), 16, "bold")
     ).pack(pady=(0, 20))
 
     ttk.Label(
@@ -30,7 +32,7 @@ def show_cafe_settings(parent):
 
     cafe_name_entry = ttk.Entry(
         frame,
-        font=("Tahoma", 11),
+        font=(font_family(window), 11),
         justify="right"
     )
     cafe_name_entry.pack(fill="x", pady=(5, 12))
@@ -38,12 +40,12 @@ def show_cafe_settings(parent):
 
     ttk.Label(
         frame,
-        text="آدرس:"
+        text="نشانی:"
     ).pack(anchor="e")
 
     address_entry = ttk.Entry(
         frame,
-        font=("Tahoma", 11),
+        font=(font_family(window), 11),
         justify="right"
     )
     address_entry.pack(fill="x", pady=(5, 12))
@@ -56,7 +58,7 @@ def show_cafe_settings(parent):
 
     phone_entry = ttk.Entry(
         frame,
-        font=("Tahoma", 11),
+        font=(font_family(window), 11),
         justify="right"
     )
     phone_entry.pack(fill="x", pady=(5, 20))
@@ -75,7 +77,7 @@ def show_cafe_settings(parent):
         textvariable=paper_width_var,
         values=["58", "80"],
         state="readonly",
-        font=("Tahoma", 11),
+        font=(font_family(window), 11),
         justify="right"
     )
     paper_width_combo.pack(fill="x", pady=(5, 20))
@@ -108,6 +110,7 @@ def show_cafe_settings(parent):
     ttk.Button(
         frame,
         text="ذخیره تنظیمات",
+        style="Primary.TButton",
         command=save_settings
     ).pack(fill="x")
 

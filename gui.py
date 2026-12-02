@@ -1,3 +1,6 @@
+from ui_assets import font_family
+from ui_theme import Window, messagebox, Label, simpledialog, color, apply_theme, load_theme
+from ui_palette import CREAM, FOREST, DANGER, SOFT, LINE, TEXT
 import sqlite3
 import os
 import sys
@@ -8,7 +11,7 @@ import customtkinter as ctk
 import qrcode
 from pathlib import Path
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog, simpledialog
+from tkinter import ttk, filedialog
 
 from database import (
     get_products_with_categories,
@@ -50,7 +53,7 @@ class CafePOS:
     def __init__(self, root):
         self.root = root
         self.root.title("CafePOS | صندوق فروش")
-        self.root.geometry("1320x800")
+        self.root.geometry(f"{min(1320, root.winfo_screenwidth() - 24)}x{min(800, root.winfo_screenheight() - 90)}")
         self.root.minsize(880, 560)
 
         self.products = []
@@ -63,25 +66,13 @@ class CafePOS:
         self.menu_status = tk.StringVar(root)
         self.menu_sync = MenuSync()
         self.root.bind("<Destroy>", self.stop_menu_sync, add="+")
-        self.setup_style()
+        apply_theme(root, load_theme())
         self.screen = SalesScreen(root, self)
         self.refresh_cafe_name()
         self.refresh_cart()
         self.update_status()
         self.load_products()
         self.refresh_menu_status()
-
-    def setup_style(self):
-        style = ttk.Style()
-        style.configure(
-            "TButton",
-            font=("Tahoma", 11),
-            padding=8
-        )
-        style.configure(
-            "TLabel",
-            font=("Tahoma", 11)
-        )
 
     def refresh_cafe_name(self):
         self.screen.set_cafe_name(get_cafe_settings()["cafe_name"])
@@ -148,7 +139,7 @@ class CafePOS:
         if parent is None:
             parent = self.root
 
-        window = tk.Toplevel(parent)
+        window = Window(parent)
         window.title("پرداخت و تخفیف")
         window.geometry("390x420")
         window.transient(parent)
@@ -161,16 +152,16 @@ class CafePOS:
 
         result = {"value": None}
 
-        tk.Label(
+        Label(
             window,
             text=f"مبلغ اولیه: {subtotal:,} تومان",
-            font=("Tahoma", 13, "bold")
+            font=(font_family(self.root), 13, "bold")
         ).pack(pady=12)
 
-        tk.Label(
+        Label(
             window,
             text="نوع تخفیف:",
-            font=("Tahoma", 11)
+            font=(font_family(self.root), 11)
         ).pack()
 
         discount_options = ttk.Combobox(
@@ -182,10 +173,10 @@ class CafePOS:
         discount_options.current(0)
         discount_options.pack(pady=6)
 
-        tk.Label(
+        Label(
             window,
             text="مقدار تخفیف:",
-            font=("Tahoma", 11)
+            font=(font_family(self.root), 11)
         ).pack()
 
         discount_entry = ttk.Entry(
@@ -195,28 +186,28 @@ class CafePOS:
         )
         discount_entry.pack(pady=6)
 
-        final_label = tk.Label(
+        final_label = Label(
             window,
             text=f"مبلغ قابل پرداخت: {subtotal:,} تومان",
-            font=("Tahoma", 12, "bold"),
-            fg="#15803d"
+            font=(font_family(self.root), 12, "bold"),
+            fg=color(FOREST)
         )
         final_label.pack(pady=10)
 
-        tk.Label(
+        Label(
             window,
             text="روش پرداخت:",
-            font=("Tahoma", 11)
+            font=(font_family(self.root), 11)
         ).pack()
 
-        tk.Radiobutton(
+        ttk.Radiobutton(
             window,
             text="کارت",
             variable=payment_method,
             value="card"
         ).pack()
 
-        tk.Radiobutton(
+        ttk.Radiobutton(
             window,
             text="نقدی",
             variable=payment_method,
@@ -263,12 +254,12 @@ class CafePOS:
                         f"تخفیف: {amount:,} تومان\n"
                         f"مبلغ قابل پرداخت: {final_total:,} تومان"
                     ),
-                    fg="#15803d"
+                    fg=color(FOREST)
                 )
             except ValueError:
                 final_label.config(
                     text="مقدار تخفیف نامعتبر است",
-                    fg="#dc2626"
+                    fg=color(DANGER)
                 )
 
         def confirm():
@@ -301,6 +292,7 @@ class CafePOS:
         ttk.Button(
             window,
             text="تأیید پرداخت",
+            style="Primary.TButton",
             command=confirm
         ).pack(fill="x", padx=35, pady=12)
 
@@ -361,7 +353,7 @@ class CafePOS:
             confirmation_text = (
                 f"میز: {self.selected_table_name}\n"
                 f"مبلغ سفارش: {total:,} تومان\n\n"
-                "آیا سفارش به صورتحساب میز اضافه شود؟"
+                "آیا سفارش به صورت‌حساب میز اضافه شود؟"
             )
 
         confirmed = messagebox.askyesno(
@@ -473,7 +465,7 @@ class CafePOS:
         except Exception as error:
             messagebox.showerror(
                 "خطا",
-                f"محاسبه گزارش شیفت ناموفق بود:\n{error}"
+                f"محاسبه گزارش نوبت کاری ناموفق بود:\n{error}"
             )
             return
 
@@ -486,7 +478,7 @@ class CafePOS:
 
         # Simple shift-closing summary.
         message = (
-            f"شماره شیفت: {session_id}\n"
+            f"شماره نوبت کاری: {session_id}\n"
             f"تعداد فروش‌ها: {len(sales)}\n"
             "────────────────────\n"
             f"فروش پس از تخفیف: {total:,} تومان\n"
@@ -500,15 +492,15 @@ class CafePOS:
             table_names = "، ".join(open_tables)
 
             message += (
-                f"\n\n⚠ صورتحساب باز: {len(open_tables)}"
+                f"\n\n⚠ صورت‌حساب باز: {len(open_tables)}"
                 f"\nمیزها: {table_names}"
-                "\nاین صورتحساب‌ها به شیفت بعد منتقل می‌شوند."
+                "\nاین صورت‌حساب‌ها به نوبت کاری بعد منتقل می‌شوند."
             )
 
         message += "\n\nآیا صندوق بسته شود؟"
 
         confirmed = messagebox.askyesno(
-            "گزارش پایان شیفت",
+            "پایان نوبت کاری",
             message
         )
 
@@ -546,10 +538,11 @@ class CafePOS:
         self.root.after(1000, self.refresh_menu_status)
 
     def show_online_menu(self):
-        window = tk.Toplevel(self.root)
+        window = Window(self.root)
         window.title("منوی آنلاین")
+        window.minsize(405, 145)
         window.transient(self.root)
-        ttk.Label(window, textvariable=self.menu_status).pack(padx=20, pady=12)
+        ttk.Label(window, textvariable=self.menu_status, anchor="e", justify="right", wraplength=480).pack(fill="x", padx=20, pady=14)
 
         if self.menu_sync.url:
             address = ttk.Entry(window, width=65)
@@ -622,17 +615,17 @@ class CafePOS:
     def open_bill_details(self, table_id, table_name, bill_id, tables_window):
         bill = get_table_bill_details(bill_id)
 
-        bill_window = tk.Toplevel(self.root)
-        bill_window.title(f"صورتحساب {table_name}")
+        bill_window = Window(tables_window)
+        bill_window.title(f"صورت‌حساب {table_name}")
         bill_window.geometry("550x550")
 
-        tk.Label(
+        Label(
             bill_window,
-            text=f"صورتحساب {table_name}",
-            font=("Tahoma", 18, "bold")
+            text=f"صورت‌حساب {table_name}",
+            font=(font_family(self.root), 18, "bold")
         ).pack(pady=15)
 
-        orders_frame = tk.Frame(bill_window)
+        orders_frame = ctk.CTkScrollableFrame(bill_window, fg_color=CREAM, corner_radius=12)
         orders_frame.pack(
             fill="both",
             expand=True,
@@ -645,23 +638,23 @@ class CafePOS:
         for product_name, quantity, price in items:
             item_total = quantity * price
 
-            tk.Label(
+            Label(
                 orders_frame,
                 text=(
                     f"{product_name} × {quantity}"
                     f"   |   {item_total:,} تومان"
                 ),
-                font=("Tahoma", 12),
+                font=(font_family(self.root), 12),
                 anchor="e"
             ).pack(
                 fill="x",
                 pady=5
             )
 
-        tk.Label(
+        Label(
             bill_window,
             text=f"مبلغ کل: {bill['total']:,} تومان",
-            font=("Tahoma", 15, "bold")
+            font=(font_family(self.root), 15, "bold")
         ).pack(pady=15)
 
         ttk.Button(
@@ -682,7 +675,8 @@ class CafePOS:
 
         ttk.Button(
             bill_window,
-            text="پرداخت و بستن صورتحساب",
+            text="پرداخت و بستن صورت‌حساب",
+            style="Primary.TButton",
             command=lambda: self.pay_bill_from_window(
                 bill_id,
                 bill_window,
@@ -698,7 +692,8 @@ class CafePOS:
         if not bill["orders"]:
             ttk.Button(
                 bill_window,
-                text="لغو صورتحساب خالی",
+                text="لغو صورت‌حساب خالی",
+                style="Danger.TButton",
                 command=lambda: self.cancel_empty_bill_from_window(
                     bill_id,
                     bill_window,
@@ -718,9 +713,9 @@ class CafePOS:
         tables_window
     ):
         confirmed = messagebox.askyesno(
-            "لغو صورتحساب",
-            "این صورتحساب خالی است.\n"
-            "آیا صورتحساب لغو و میز آزاد شود؟",
+            "لغو صورت‌حساب",
+            "این صورت‌حساب خالی است.\n"
+            "آیا صورت‌حساب لغو و میز آزاد شود؟",
             parent=bill_window
         )
 
@@ -732,7 +727,7 @@ class CafePOS:
         except Exception as error:
             messagebox.showerror(
                 "خطا",
-                f"لغو صورتحساب ناموفق بود:\n{error}",
+                f"لغو صورت‌حساب ناموفق بود:\n{error}",
                 parent=bill_window
             )
             return
@@ -750,8 +745,8 @@ class CafePOS:
         tables_window.destroy()
 
         messagebox.showinfo(
-            "لغو صورتحساب",
-            "صورتحساب خالی لغو شد و میز آزاد شد."
+            "لغو صورت‌حساب",
+            "صورت‌حساب خالی لغو شد و میز آزاد شد."
         )
             
 
@@ -766,7 +761,7 @@ class CafePOS:
         except Exception as error:
             messagebox.showerror(
                 "خطا",
-                f"دریافت صورتحساب ناموفق بود:\n{error}",
+                f"دریافت صورت‌حساب ناموفق بود:\n{error}",
                 parent=bill_window
             )
             return
@@ -774,7 +769,7 @@ class CafePOS:
         if bill["status"] != "open":
             messagebox.showwarning(
                 "پرداخت",
-                "این صورتحساب قبلاً بسته شده است.",
+                "این صورت‌حساب قبلاً بسته شده است.",
                 parent=bill_window
             )
             return
@@ -784,7 +779,7 @@ class CafePOS:
         if subtotal <= 0:
             messagebox.showwarning(
                 "پرداخت",
-                "صورتحساب این میز خالی است.",
+                "صورت‌حساب این میز خالی است.",
                 parent=bill_window
             )
             return
@@ -831,7 +826,7 @@ class CafePOS:
         except Exception as error:
             messagebox.showerror(
                 "خطا",
-                f"بستن صورتحساب ناموفق بود:\n{error}",
+                f"بستن صورت‌حساب ناموفق بود:\n{error}",
                 parent=bill_window
             )
             return
@@ -850,7 +845,7 @@ class CafePOS:
 
         messagebox.showinfo(
             "پرداخت موفق",
-            f"صورتحساب {table_name} بسته شد.\n"
+            f"صورت‌حساب {table_name} بسته شد.\n"
             f"مبلغ اولیه: {subtotal:,} تومان\n"
             f"تخفیف: {payment['discount_amount']:,} تومان\n"
             f"مبلغ پرداخت‌شده: {final_total:,} تومان"
@@ -902,7 +897,7 @@ class CafePOS:
             except Exception as error:
                 messagebox.showerror(
                     "خطا",
-                    f"صورتحساب میز باز نشد:\n{error}",
+                    f"صورت‌حساب میز باز نشد:\n{error}",
                     parent=window
                 )
                 return
@@ -933,18 +928,18 @@ class CafePOS:
 
 
     def open_tables_window(self):
-        window = tk.Toplevel(self.root)
+        window = Window(self.root)
         window.title("مدیریت میزها")
         window.geometry("500x500")
 
-        title = tk.Label(
+        title = Label(
             window,
             text="میزهای کافه",
-            font=("Tahoma", 18, "bold")
+            font=(font_family(self.root), 18, "bold")
         )
         title.pack(pady=15)
 
-        tables_frame = tk.Frame(window)
+        tables_frame = ctk.CTkScrollableFrame(window, fg_color=CREAM, corner_radius=12)
         tables_frame.pack(
             fill="both",
             expand=True,
@@ -973,7 +968,7 @@ class CafePOS:
                 total = bill["total"]
 
                 if not bill["orders"]:
-                    status_text = "صورتحساب خالی"
+                    status_text = "صورت‌حساب خالی"
 
                 else:
                     status_text = (
@@ -990,12 +985,13 @@ class CafePOS:
                     )
                 )
 
-            table_button = tk.Button(
+            table_button = ctk.CTkButton(
                 tables_frame,
-                text=f"{table_name}\n{status_text}",
-                font=("Tahoma", 14),
-                width=18,
-                height=4,
+                text=self.screen.display(f"{table_name}\n{status_text}"),
+                font=(font_family(self.root), 14),
+                width=260,
+                height=58,
+                fg_color=SOFT, hover_color=LINE, text_color=TEXT,
                 command=button_command
             )
 
@@ -1148,7 +1144,6 @@ def main():
 
     trace("Database ready; registering UI fonts")
     register_vazirmatn()
-    ctk.set_appearance_mode("Light")
     # CTk 5.2.2 remembers an early explicit withdraw() on Windows and
     # suppresses its first show after the title-bar refresh in mainloop().
     # Let CTk own initial visibility. No withdraw()/deiconify() before it.

@@ -1,6 +1,8 @@
+from ui_assets import font_family
+from ui_theme import Window, messagebox, Label, Frame, Listbox, simpledialog, pack_scrollable
 
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog, simpledialog
+from tkinter import ttk, filedialog
 
 from product_photos import prepare_product_photo
 
@@ -14,14 +16,14 @@ from database import (
     delete_product,
 )
 
-class ProductManagement(tk.Toplevel):
+class ProductManagement(Window):
     def __init__(self, parent, on_close=None):
         super().__init__(parent)
 
         self.title("مدیریت محصولات")
-        self.geometry("850x700")
-        self.minsize(750, 650)
-        self.configure(bg="#f4f5f7")
+        self.geometry("850x650")
+        self.minsize(750, 540)
+
 
         self.on_close = on_close
         self.products = []
@@ -38,70 +40,62 @@ class ProductManagement(tk.Toplevel):
 
     def build_interface(self):
         # Page title
-        tk.Label(
+        Label(
             self,
             text="مدیریت محصولات کافه",
-            font=("Tahoma", 18, "bold"),
-            bg="#f4f5f7",
-            fg="#172554"
-        ).pack(pady=20)
+            font=(font_family(self), 18, "bold"),
+        ).pack(pady=(10, 4))
 
         # Product form
-        form = tk.LabelFrame(
+        form = ttk.LabelFrame(
             self,
             text="افزودن محصول جدید",
-            font=("Tahoma", 12, "bold"),
-            bg="white",
-            padx=15,
-            pady=15
+            padding=10
         )
         form.pack(fill="x", padx=20, pady=10)
 
-        tk.Label(
+        Label(
             form,
             text="نام محصول:",
-            font=("Tahoma", 11),
-            bg="white"
-        ).grid(row=0, column=3, padx=8, pady=8)
+            font=(font_family(self), 11),
+        ).grid(row=0, column=3, padx=8, pady=4)
 
         self.name_entry = ttk.Entry(
             form,
-            font=("Tahoma", 11),
+            font=(font_family(self), 11),
             justify="right",
             width=25
         )
         self.name_entry.grid(
-            row=0, column=2, padx=8, pady=8
+            row=0, column=2, padx=8, pady=4
         )
 
-        tk.Label(
+        Label(
             form,
             text="قیمت (تومان):",
-            font=("Tahoma", 11),
-            bg="white"
-        ).grid(row=1, column=3, padx=8, pady=8)
+            font=(font_family(self), 11),
+        ).grid(row=1, column=3, padx=8, pady=4)
 
         self.price_entry = ttk.Entry(
             form,
-            font=("Tahoma", 11),
+            font=(font_family(self), 11),
             justify="right",
             width=25
         )
         self.price_entry.grid(
-            row=1, column=2, padx=8, pady=8
+            row=1, column=2, padx=8, pady=4
         )
 
 
-        tk.Label(
+        Label(
             form,
             text="دسته‌بندی:",
-            font=("Tahoma", 11),
-            bg="white"
-        ).grid(row=2, column=3, padx=8, pady=8)
+            font=(font_family(self), 11),
+        ).grid(row=2, column=3, padx=8, pady=4)
 
         self.category_combo = ttk.Combobox(
             form,
-            font=("Tahoma", 11),
+            font=(font_family(self), 11),
             justify="right",
             state="readonly",
             width=23,
@@ -118,13 +112,14 @@ class ProductManagement(tk.Toplevel):
             ]
         )
         self.category_combo.grid(
-            row=2, column=2, padx=8, pady=8
+            row=2, column=2, padx=8, pady=4
         )
         self.category_combo.set("سایر")
 
         ttk.Button(
             form,
             text="افزودن محصول",
+            style="Primary.TButton",
             command=self.add_product
         ).grid(
             row=3,
@@ -134,13 +129,10 @@ class ProductManagement(tk.Toplevel):
         )
 
         # Existing products
-        list_frame = tk.LabelFrame(
+        list_frame = ttk.LabelFrame(
             self,
             text="محصولات فعال",
-            font=("Tahoma", 12, "bold"),
-            bg="white",
-            padx=15,
-            pady=15
+            padding=10
         )
         list_frame.pack(
             fill="both",
@@ -149,35 +141,30 @@ class ProductManagement(tk.Toplevel):
             pady=10
         )
 
-        self.product_list = tk.Listbox(
+        self.product_list = Listbox(
             list_frame,
-            font=("Tahoma", 12),
+            font=(font_family(self), 12),
             height=8
         )
         if "justify" in self.product_list.keys():
             self.product_list.configure(justify="right")
-        self.product_list.pack(
-            fill="both",
-            expand=True
-        )
+        pack_scrollable(self.product_list, list_frame)
 
         # Edit selected product
-        edit_frame = tk.Frame(
+        edit_frame = Frame(
             self,
-            bg="#f4f5f7"
         )
         edit_frame.pack(fill="x", padx=20, pady=15)
 
-        tk.Label(
+        Label(
             edit_frame,
             text="قیمت جدید:",
-            font=("Tahoma", 11),
-            bg="#f4f5f7"
+            font=(font_family(self), 11),
         ).pack(side="right", padx=5)
 
         self.new_price_entry = ttk.Entry(
             edit_frame,
-            font=("Tahoma", 11),
+            font=(font_family(self), 11),
             justify="right",
             width=15
         )
@@ -194,7 +181,7 @@ class ProductManagement(tk.Toplevel):
 
         self.edit_category_combo = ttk.Combobox(
             edit_frame,
-            font=("Tahoma", 10),
+            font=(font_family(self), 10),
             justify="right",
             state="readonly",
             width=15,
@@ -223,6 +210,7 @@ class ProductManagement(tk.Toplevel):
         ttk.Button(
             edit_frame,
             text="غیرفعال کردن محصول",
+            style="Danger.TButton",
             command=self.deactivate_product
         ).pack(side="left", padx=5)
 
@@ -235,7 +223,7 @@ class ProductManagement(tk.Toplevel):
             row=2, column=0, padx=8
         )
 
-        photo_actions = tk.Frame(self, bg="#f4f5f7")
+        photo_actions = Frame(self)
         photo_actions.pack(fill="x", padx=20, pady=(0, 10))
         ttk.Button(photo_actions, text="تغییر نام", command=self.change_name).pack(
             side="right", padx=5

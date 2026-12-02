@@ -173,15 +173,19 @@ if __name__ == "__main__":
         
         
         import tkinter as tk
-        from tkinter import messagebox
+        from ui_assets import register_vazirmatn
+        from ui_theme import apply_theme, load_theme, messagebox
 
+        register_vazirmatn()
         root = tk.Tk()
         root.withdraw()
+        apply_theme(root, load_theme())
 
         messagebox.showinfo(
             "بازیابی اطلاعات",
             "اطلاعات با موفقیت بازیابی شد.\n\n"
-            "اکنون می‌توانید برنامه صندوق را دوباره باز کنید."
+            "اکنون می‌توانید برنامه صندوق را دوباره باز کنید.",
+            parent=root,
         )
 
         root.destroy()
@@ -193,16 +197,20 @@ if __name__ == "__main__":
             log.write("\n")
 
         import tkinter as tk
-        from tkinter import messagebox
+        from ui_assets import register_vazirmatn
+        from ui_theme import apply_theme, load_theme, messagebox
 
+        register_vazirmatn()
         root = tk.Tk()
         root.withdraw()
+        apply_theme(root, load_theme())
 
         messagebox.showerror(
             "خطای بازیابی اطلاعات",
             "بازیابی اطلاعات انجام نشد.\n\n"
             "فایل پشتیبان ممکن است نامعتبر یا خراب باشد.\n\n"
-            "برای اطلاعات بیشتر فایل restore_log.txt را بررسی کنید."
+            "برای اطلاعات بیشتر فایل restore_log.txt را بررسی کنید.",
+            parent=root,
         )
 
         root.destroy()
