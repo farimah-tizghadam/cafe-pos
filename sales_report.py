@@ -50,19 +50,12 @@ class SalesReport(Window):
          
 
     def build_interface(self):
-        # Title
-        Label(
-            self,
-            text="گزارش فروش کافه",
-            font=(font_family(self), 19, "bold"),
-        ).pack(pady=(8, 2))
-
         self.session_label = Label(
             self,
             text="",
             font=(font_family(self), 11),
         )
-        self.session_label.pack()
+        self.session_label.pack(pady=(8, 0))
 
         self.summary_label = Label(
             self,
@@ -127,7 +120,7 @@ class SalesReport(Window):
             style="Danger.TButton",
         )
 
-        self.refund_button.pack(side="right", pady=2)
+        self.refund_button.pack(side="right", pady=0)
 
         ttk.Button(
             action_frame,
@@ -162,11 +155,11 @@ class SalesReport(Window):
         tables = ttk.Frame(self)
         tables.pack(fill="both", expand=True, padx=20)
         tables.columnconfigure(0, weight=1)
-        tables.rowconfigure(0, weight=3, uniform="report")
-        tables.rowconfigure(1, weight=2, uniform="report")
+        tables.rowconfigure(0, weight=1, minsize=105)
+        tables.rowconfigure(1, weight=1, minsize=120)
 
         orders_frame = ttk.LabelFrame(tables, text="سفارش‌ها", padding=6)
-        orders_frame.grid(row=0, column=0, sticky="nsew", pady=3)
+        orders_frame.grid(row=0, column=0, sticky="nsew", pady=2)
 
         self.orders_table = ttk.Treeview(
             orders_frame,
@@ -174,7 +167,7 @@ class SalesReport(Window):
             displaycolumns=("status", "payment_method", "created", "total", "id"),
             show="headings",
             selectmode="browse",
-            height=3
+            height=2
         )
 
         self.orders_table.heading(
@@ -217,7 +210,7 @@ class SalesReport(Window):
         )
 
         details_frame = ttk.LabelFrame(tables, text="جزئیات سفارش انتخاب‌شده", padding=6)
-        details_frame.grid(row=1, column=0, sticky="nsew", pady=3)
+        details_frame.grid(row=1, column=0, sticky="nsew", pady=2)
 
         details_rows = ttk.Frame(details_frame)
         details_rows.pack(fill="both", expand=True)

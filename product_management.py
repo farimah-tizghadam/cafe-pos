@@ -52,7 +52,8 @@ class ProductManagement(Window):
             text="افزودن محصول جدید",
             padding=10
         )
-        form.pack(fill="x", padx=20, pady=10)
+        form.pack(fill="x", padx=20, pady=(4, 8))
+        form.columnconfigure(1, weight=1)
 
         Label(
             form,
@@ -134,17 +135,10 @@ class ProductManagement(Window):
             text="محصولات فعال",
             padding=10
         )
-        list_frame.pack(
-            fill="both",
-            expand=True,
-            padx=20,
-            pady=10
-        )
-
         self.product_list = Listbox(
             list_frame,
             font=(font_family(self), 12),
-            height=8
+            height=5
         )
         if "justify" in self.product_list.keys():
             self.product_list.configure(justify="right")
@@ -154,7 +148,7 @@ class ProductManagement(Window):
         edit_frame = Frame(
             self,
         )
-        edit_frame.pack(fill="x", padx=20, pady=15)
+        edit_frame.pack(side="bottom", fill="x", padx=20, pady=(4, 10))
 
         Label(
             edit_frame,
@@ -224,13 +218,15 @@ class ProductManagement(Window):
         )
 
         photo_actions = Frame(self)
-        photo_actions.pack(fill="x", padx=20, pady=(0, 10))
+        photo_actions.pack(side="bottom", fill="x", padx=20, pady=(4, 2), before=edit_frame)
         ttk.Button(photo_actions, text="تغییر نام", command=self.change_name).pack(
             side="right", padx=5
         )
         ttk.Button(photo_actions, text="افزودن یا تعویض عکس", command=self.change_photo).pack(
             side="right", padx=5
         )
+
+        list_frame.pack(fill="both", expand=True, padx=20, pady=5)
 
     def choose_photo(self):
         path = filedialog.askopenfilename(

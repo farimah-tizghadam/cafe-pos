@@ -15,6 +15,7 @@ class SecondaryWindowTests(unittest.TestCase):
         import customtkinter as ctk
         import tkinter as tk
         from PIL import ImageGrab
+        from tkinter import ttk
 
         if sys.platform != "win32":
             from types import SimpleNamespace
@@ -65,6 +66,7 @@ class SecondaryWindowTests(unittest.TestCase):
                 return [widget for widget in root.winfo_children() if isinstance(widget, Window)][-1]
 
             def record(name, window):
+                window.lift()
                 root.update()
                 self.assertTrue(window.winfo_viewable(), name)
                 self.assertGreater(window.winfo_width(), 200, name)
@@ -73,10 +75,14 @@ class SecondaryWindowTests(unittest.TestCase):
                 if output:
                     folder = Path(output)
                     folder.mkdir(parents=True, exist_ok=True)
+                    window.attributes("-topmost", True)
+                    root.update()
+                    root.after(90)  # Allow the compositor to present the lifted window.
                     x, y = window.winfo_rootx(), window.winfo_rooty()
                     ImageGrab.grab(bbox=(x, y, x + window.winfo_width(), y + window.winfo_height())).save(
                         folder / f"{mode.lower()}-{name}.png"
                     )
+                    window.attributes("-topmost", False)
 
             def modal(name, action):
                 captured = []
@@ -107,6 +113,12 @@ class SecondaryWindowTests(unittest.TestCase):
                         action()
                         window = latest()
                         record(name, window)
+                        if name == "products":
+                            self.assertTrue(window.new_price_entry.winfo_viewable())
+                            buttons = [child for frame in window.winfo_children() for child in frame.winfo_children()
+                                       if isinstance(child, ttk.Button)]
+                            for button in buttons:
+                                self.assertTrue(button.winfo_viewable(), button.cget("text"))
                         window.destroy()
                     app.open_tables_window()
                     table_list = latest()
@@ -128,7 +140,9 @@ class SecondaryWindowTests(unittest.TestCase):
                     self.assertIn("۱۴۰۴/۰۱/۰۱", report.refund_date_label.cget("text"))
                     record("reports", report)
                     self.assertTrue(report.report_total_label.winfo_viewable())
-                    self.assertGreater(report.details_table.winfo_height(), 32)
+                    item = report.details_table.get_children()[0]
+                    _, y, _, height = report.details_table.bbox(item)
+                    self.assertLessEqual(y + height, report.details_table.winfo_height())
                     csv_path = data / "sales.csv"
                     with patch("sales_report.filedialog.asksaveasfilename", return_value=str(csv_path)):
                         # Inspect report output without blocking on the success notification.

@@ -53,8 +53,12 @@ class CafePOS:
     def __init__(self, root):
         self.root = root
         self.root.title("CafePOS | صندوق فروش")
-        self.root.geometry(f"{min(1320, root.winfo_screenwidth() - 24)}x{min(800, root.winfo_screenheight() - 90)}")
-        self.root.minsize(880, 560)
+        # Tk returns screen pixels and CTk accepts logical window dimensions.
+        scale = root._get_window_scaling()
+        width = int((root.winfo_screenwidth() - 24) / scale)
+        height = int((root.winfo_screenheight() - 90) / scale)
+        self.root.geometry(f"{min(1320, width)}x{min(800, height)}")
+        self.root.minsize(min(880, width), min(560, height))
 
         self.products = []
         self.cart = []

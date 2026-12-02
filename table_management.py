@@ -28,8 +28,9 @@ def show_table_management(parent):
 
     columns = ("name", "status", "bill")
 
+    rows = ttk.Frame(frame)
     tree = ttk.Treeview(
-        frame,
+        rows,
         columns=columns,
         displaycolumns=("bill", "status", "name"),
         show="headings",
@@ -44,7 +45,7 @@ def show_table_management(parent):
     tree.column("status", width=110, anchor="center")
     tree.column("bill", width=120, anchor="center")
 
-    pack_scrollable(tree, frame)
+    pack_scrollable(tree, rows)
 
     def refresh():
         for item in tree.get_children():
@@ -139,7 +140,7 @@ def show_table_management(parent):
             )
 
     buttons = ttk.Frame(frame)
-    buttons.pack(fill="x", pady=15)
+    buttons.pack(side="bottom", fill="x", pady=(6, 2))
 
     ttk.Button(
         buttons,
@@ -170,8 +171,9 @@ def show_table_management(parent):
         frame,
         text="بستن",
         command=window.destroy
-    ).pack(pady=5)
+    ).pack(side="bottom", pady=4, before=buttons)
 
+    rows.pack(fill="both", expand=True)
     refresh()
 
     return window
