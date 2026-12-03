@@ -26,7 +26,7 @@ def get_product_images_path():
     return folder
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _migration_connection = ContextVar("migration_connection", default=None)
 
 
@@ -604,7 +604,7 @@ def get_table_receipt(bill_id):
 
 
 
-def add_products(name, price, category="سایر", photo=None, description=""):
+def add_products(name, price, category=None, photo=None, description=""):
     name = name.strip()
 
     if not name:
@@ -616,6 +616,7 @@ def add_products(name, price, category="سایر", photo=None, description=""):
     conn = connect()
 
     try:
+        conn.execute("BEGIN IMMEDIATE")
         cursor = conn.cursor()
 
         # Check active products for the same name.
@@ -632,12 +633,11 @@ def add_products(name, price, category="سایر", photo=None, description=""):
         if cursor.fetchone() is not None:
             raise ValueError("محصولی با این نام از قبل وجود دارد.")
 
+        from categories import resolve_category
+        category_id, category_name = resolve_category(conn, category)
         cursor.execute(
-            """
-            INSERT INTO products (name, price, category)
-            VALUES (?, ?, ?)
-            """,
-            (name, price, category)
+            "INSERT INTO products (name, price, category, category_id) VALUES (?, ?, ?, ?)",
+            (name, price, category_name, category_id)
         )
 
         if photo is not None:
@@ -677,16 +677,16 @@ def get_product():
 
 
 
-def get_products_with_categories():
+def get_products_with_categories(*, sellable=False):
     connection = connect()
     try:
         cursor = connection.cursor()
         cursor.execute("""
-            SELECT id, name, price, category
-            FROM products
-            WHERE is_active = 1
-            ORDER BY id
-        """)
+            SELECT p.id, p.name, p.price, c.name
+            FROM products AS p JOIN categories AS c ON c.id=p.category_id
+            WHERE p.is_active = 1 AND (? = 0 OR c.active = 1)
+            ORDER BY c.position, p.id
+        """, (sellable,))
         return cursor.fetchall()
     finally:
         connection.close()
@@ -2268,11 +2268,11 @@ def update_cafe_settings(cafe_name, address, phone, receipt_paper_width=80):
 def update_product_category(product_id, new_category):
     conn = connect()
     try:
-        cursor = conn.cursor()
-        cursor.execute(
-            "UPDATE products SET category = ? WHERE id = ?",
-            (new_category, product_id)
-        )
+        from categories import resolve_category
+        conn.execute("BEGIN IMMEDIATE")
+        category_id, name = resolve_category(conn, new_category)
+        conn.execute("UPDATE products SET category = ?, category_id = ? WHERE id = ?",
+                     (name, category_id, product_id))
         conn.commit()
     finally:
         conn.close()
@@ -2401,7 +2401,7 @@ def initialize_database():
         if version == SCHEMA_VERSION:
             ensure_website_tables(connection)
             return
-        if version != 0:
+        if version not in (0, 1):
             raise ValueError("نسخه پایگاه داده با این نسخه صندوق سازگار نیست.")
         if existed:
             folder = path.parent / "database_backups"
@@ -2411,8 +2411,11 @@ def initialize_database():
         # BEGIN IMMEDIATE prevents other writers from changing data after this backup.
         token = _migration_connection.set(MigrationConnection(connection))
         try:
-            migrate_schema()
+            if version == 0:
+                migrate_schema()
             ensure_website_tables(connection)
+            from categories import migrate_categories
+            migrate_categories(connection)
             if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise ValueError("روابط داده‌های پایگاه داده ناسازگار است.")
             if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:

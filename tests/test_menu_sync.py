@@ -26,7 +26,7 @@ def blob_id(body):
 
 class GitHub:
     def __init__(self):
-        self.tree = {sync.MANIFEST: "old", "index.html": "protected"}
+        self.tree = {sync.MANIFEST: "old", sync.CATEGORY_CAPABILITY: "ready", "index.html": "protected"}
         self.blobs = {}
         self.head = "old-head"
         self.next_tree = None
@@ -129,7 +129,7 @@ class MenuSyncTests(unittest.TestCase):
         self.assertEqual(published["revision"], revision)
         product = published["products"][0]
         self.assertEqual(len(published["products"]), 1)
-        self.assertEqual(set(product), {"id", "name", "price", "category", "photo"})
+        self.assertEqual(set(product), {"id", "name", "price", "category", "categoryId", "photo"})
         self.assertEqual((product["name"], product["price"], product["category"]), ("لاته سرد", 145000, "قهوه سرد"))
         for suffix, max_width in (("", 640), ("-384", 384)):
             name = f"catalog/photos/{product['photo']}{suffix}.webp"
@@ -145,6 +145,14 @@ class MenuSyncTests(unittest.TestCase):
         database.delete_product(1)
         self.assertTrue(self.publisher.publish(self.catalog.refresh()[1]))
         self.assertEqual(json.loads(self.github.blobs[self.github.tree[sync.MANIFEST]])["products"], [])
+
+    def test_waits_for_compatible_website_before_publishing(self):
+        del self.github.tree[sync.CATEGORY_CAPABILITY]
+        _, files = self.catalog.refresh()
+        with self.assertRaisesRegex(sync.CatalogError, "نسخهٔ سازگار"):
+            self.publisher.publish(files)
+        self.assertEqual(self.github.publishes, 0)
+        self.assertEqual(self.github.blobs, {})
 
     def test_only_allowlisted_paths_and_explicit_production_opt_in(self):
         with self.assertRaises(sync.CatalogError):

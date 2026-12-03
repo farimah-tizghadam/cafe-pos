@@ -1,12 +1,12 @@
 """Offline editor for information that will be publicly visible on the café website."""
-from contextlib import closing
 from io import BytesIO
 from tkinter import filedialog, ttk
 
 import customtkinter as ctk
 from PIL import Image, ImageTk
 
-from database import connect
+from categories import list_categories
+from category_management import CategoryManagement
 from ui_assets import persian_display
 from ui_palette import CREAM
 from ui_theme import Text, Window, messagebox
@@ -15,7 +15,7 @@ from website_content import (ASSETS, IMAGE_FIELDS, MULTILINE, SECTIONS, load_con
 
 
 class WebsiteEditor(Window):
-    def __init__(self, parent):
+    def __init__(self, parent, changed=lambda: None):
         super().__init__(parent)
         self.title("ویرایش محتوای منوی آنلاین")
         self.geometry("850x650")
@@ -43,19 +43,7 @@ class WebsiteEditor(Window):
         notebook.enable_traversal()
         notebook.pack(fill="both", expand=True, padx=14)
 
-        with closing(connect()) as connection:
-            categories = {key.partition(":")[2] for key in self.defaults if key.startswith("categoryTitle:")}
-            categories.update(row[0] for row in connection.execute(
-                "SELECT DISTINCT trim(category) FROM products WHERE is_active=1 AND trim(category) != ''"
-            ) if len(row[0]) <= 100)
-            categories.update(key.partition(":")[2] for key in (settings or {}) if key.startswith("categoryTitle:"))
-        category_fields = {
-            f"{prefix}:{category}": f"{label} بخش «{category}»"
-            for category in sorted(categories)
-            for prefix, label in (("categoryTitle", "عنوان"), ("categoryText", "توضیح"))
-        }
-        sections = (*SECTIONS, ("بخش‌های منو", category_fields))
-        for title, fields in sections:
+        for title, fields in SECTIONS:
             tab = self.new_tab(notebook, title)
             for row, (key, label) in enumerate(fields.items()):
                 ttk.Label(tab, text=self.display(label), anchor="e").grid(
@@ -67,6 +55,21 @@ class WebsiteEditor(Window):
                     entry = ttk.Entry(tab, justify="right")
                 entry.grid(row=row * 2 + 1, column=0, sticky="ew", padx=10, pady=(0, 3))
                 self.fields[key] = entry
+        categories = self.new_tab(notebook, "بخش‌های منو")
+        category_list = ttk.Frame(categories)
+        category_list.pack(fill="x", pady=8)
+        def refresh_categories():
+            for child in category_list.winfo_children():
+                child.destroy()
+            for title in self.category_summary():
+                ttk.Label(category_list, text=self.display(title), anchor="e", justify="right",
+                          wraplength=560).pack(fill="x", padx=10, pady=4)
+        def update_categories():
+            refresh_categories()
+            changed()
+        ttk.Button(categories, text=self.display("مدیریت دسته‌بندی‌ها"),
+                   command=lambda: CategoryManagement(self, update_categories)).pack(anchor="e", padx=10)
+        refresh_categories()
         tab = self.new_tab(notebook, "تصاویر")
         for row, (slot, title) in enumerate(IMAGE_FIELDS.items()):
             ttk.Label(tab, text=self.display(title)).grid(row=row, column=2, padx=12)
@@ -82,6 +85,10 @@ class WebsiteEditor(Window):
         self.original = (self.snapshot(), self.images.copy())
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         self.bind("<Escape>", lambda _event: self.cancel())
+
+    def category_summary(self):
+        return [f"{name} · {'فعال' if active else 'غیرفعال'}\n{description}"
+                for _, name, description, _, active in list_categories()]
 
     def new_tab(self, notebook, title):
         frame = ttk.Frame(notebook)
@@ -174,13 +181,16 @@ class WebsiteEditor(Window):
             label = ttk.Label(photos, image=photo)
             label.image = photo
             label.pack(side="right", padx=4)
-        for title, fields in (*SECTIONS, ("بخش‌های منو", {
-            key: key.partition(":")[2] for key in settings if key.startswith(("categoryTitle:", "categoryText:"))
-        })):
+        for title, fields in SECTIONS:
             group = ttk.LabelFrame(view, text=self.display(title), padding=8)
             group.pack(fill="x", pady=6)
             for key, label in fields.items():
                 if settings.get(key):
                     ttk.Label(group, text=self.display(f"{label}\n{settings[key]}"), wraplength=570,
                               justify="right", anchor="e").pack(fill="x", pady=3)
+        group = ttk.LabelFrame(view, text=self.display("بخش‌های منو"), padding=8)
+        group.pack(fill="x", pady=6)
+        for title in self.category_summary():
+            ttk.Label(group, text=self.display(title), wraplength=570, justify="right", anchor="e"
+                      ).pack(fill="x", pady=3)
         ttk.Button(window, text=self.display("بستن"), command=window.destroy).pack(pady=5)

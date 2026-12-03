@@ -1,3 +1,5 @@
+from categories import list_categories
+from category_management import CategoryManagement
 from ui_assets import font_family
 from ui_theme import Window, messagebox, Label, simpledialog, color, apply_theme, load_theme
 from ui_palette import CREAM, FOREST, DANGER, SOFT, LINE, TEXT
@@ -85,9 +87,9 @@ class CafePOS:
         self.screen.set_cash_status(get_open_cashier_session())
 
     def load_products(self):
-        catalog = get_products_with_categories()
+        catalog = get_products_with_categories(sellable=True)
         self.products = [item[:3] for item in catalog]
-        self.screen.set_catalog(catalog)
+        self.screen.set_catalog(catalog, [name for _, name, _, _, active in list_categories() if active])
 
     def open_cafe_settings(self):
         show_cafe_settings(self.root)
@@ -523,6 +525,9 @@ class CafePOS:
         self.update_status()
 
 
+    def open_category_management(self):
+        return CategoryManagement(self.root, self.load_products)
+
     def open_product_management(self):
         ProductManagement(
             self.root,
@@ -562,7 +567,7 @@ class CafePOS:
 
         from website_editor import WebsiteEditor
         ttk.Button(window, text="ویرایش محتوای منوی آنلاین", style="Primary.TButton",
-                   command=lambda: WebsiteEditor(window)).pack(pady=4)
+                   command=lambda: WebsiteEditor(window, self.load_products)).pack(pady=4)
 
         ttk.Button(window, text="خروجی فایل منو", command=self.export_digital_menu).pack(
             padx=20, pady=12

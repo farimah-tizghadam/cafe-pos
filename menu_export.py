@@ -2,7 +2,7 @@ from database import get_database_path, get_products_with_categories
 import json
 
 def get_menu_data():
-    products = get_products_with_categories()
+    products = get_products_with_categories(sellable=True)
 
     menu_products = []
 

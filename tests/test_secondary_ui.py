@@ -121,6 +121,30 @@ class SecondaryWindowTests(unittest.TestCase):
                             for button in buttons:
                                 self.assertTrue(button.winfo_viewable(), button.cget("text"))
                         window.destroy()
+                    manager = app.open_category_management()
+                    if mode == "Light":
+                        manager.name.insert(0, "پیتزا")
+                        manager.description.insert("1.0", "پیتزای تازه")
+                        manager.save()
+                        self.assertIn("پیتزا", app.screen.categories)
+                    record("categories", manager)
+                    manager.destroy()
+                    app.open_product_management()
+                    products = latest()
+                    self.assertIn("پیتزا", products.category_combo["values"])
+                    if mode == "Light":
+                        products.name_entry.insert(0, "پیتزا سبزیجات")
+                        products.price_entry.insert(0, "250000")
+                        products.category_combo.set("پیتزا")
+                        with patch("product_management.messagebox.showinfo") as success:
+                            products.add_product()
+                            success.assert_called_once()
+                        self.assertIn("پیتزا سبزیجات", products.product_list.get(0, "end")[-1])
+                    products.close_window()
+                    root.update()
+                    self.assertIn("پیتزا", app.screen.category_buttons)
+                    self.assertTrue(any(row[1] == "پیتزا سبزیجات" and row[3] == "پیتزا"
+                                        for row in app.screen.catalog))
                     app.show_online_menu()
                     online = latest()
                     editor = WebsiteEditor(online)

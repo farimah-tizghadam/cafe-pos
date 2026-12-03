@@ -57,6 +57,7 @@ class SalesScreen:
         self.family = font_family(root)
         self.search = tk.StringVar(root)
         self.catalog = []
+        self.categories = []
         self.category = None
         self.limit = PAGE_SIZE
         self.grid_layout = None
@@ -131,6 +132,7 @@ class SalesScreen:
             )),
             ("مدیریت", (
                 ("products", "مدیریت محصولات", "products", self.controller.open_product_management),
+                ("categories", "مدیریت دسته‌بندی‌ها", "products", self.controller.open_category_management),
                 ("table-settings", "مدیریت میزها", "tables", self.controller.open_table_management),
                 ("reports", "گزارش فروش", "report", self.controller.open_sales_report),
                 ("online", "منوی آنلاین", "globe", self.controller.show_online_menu),
@@ -182,7 +184,7 @@ class SalesScreen:
         self.search_hint.pack(side="right", before=self.search_entry, padx=(0, 7))
         self.search_hint.bind("<Button-1>", lambda _event: self.search_entry.focus_set())
 
-        self.filters = ctk.CTkFrame(panel, fg_color="transparent")
+        self.filters = ctk.CTkScrollableFrame(panel, fg_color="transparent", orientation="horizontal", height=49)
         self.filters.grid(row=2, column=0, sticky="ew", pady=(11, 4))
         self.products_panel = ctk.CTkScrollableFrame(
             panel, fg_color=CREAM, corner_radius=0, scrollbar_button_color=LINE,
@@ -249,10 +251,11 @@ class SalesScreen:
         apply_theme(self.root, "Dark" if dark else "Light", persist=True)
         self.theme_button.configure(text=self.display("حالت روشن" if dark else "حالت تیره"))
 
-    def set_catalog(self, catalog):
+    def set_catalog(self, catalog, categories):
         self.catalog = catalog
+        self.categories = categories
         self.photo.cache_clear()
-        if self.category not in {item[3] for item in catalog}:
+        if self.category not in categories:
             self.category = None
         self.limit = PAGE_SIZE
         self.render_products()
@@ -278,20 +281,17 @@ class SalesScreen:
     def layout_for(self, width):
         columns = max(2, min(5, width // 205))
         card_width = max(126, min(330, (width // columns - 24) // 10 * 10))
-        filter_columns = max(3, min(10, width // 103))
-        return columns, card_width, filter_columns
+        return columns, card_width
 
     def choose_category(self, category):
         self.category = category
         self.limit = PAGE_SIZE
         self.render_products()
 
-    def render_filters(self, count):
+    def render_filters(self):
         for child in self.filters.winfo_children():
             child.destroy()
-        options = [None, *dict.fromkeys(item[3] for item in self.catalog)]
-        for index in range(10):
-            self.filters.grid_columnconfigure(index, weight=int(index < count))
+        options = [None, *self.categories]
         self.category_buttons = {}
         for index, category in enumerate(options):
             color, text = CHIPS[index % len(CHIPS)]
@@ -299,10 +299,9 @@ class SalesScreen:
             button = self.button(
                 self.filters, category or "همه محصولات", lambda c=category: self.choose_category(c),
                 fg=FOREST if active else color, color=ON_FOREST if active else text,
-                hover=FOREST_HOVER if active else LINE, height=38, width=20, size=12,
+                hover=FOREST_HOVER if active else LINE, height=38, width=100, size=12,
             )
-            button.grid(row=index // count, column=count - index % count - 1,
-                        padx=3, pady=3, sticky="ew")
+            button.pack(side="right", padx=3, pady=3)
             self.category_buttons[category] = button
 
     def show_more(self):
@@ -315,8 +314,8 @@ class SalesScreen:
             self.pending_render = None
         width = self.products_panel.winfo_width()
         self.grid_layout = self.layout_for(width if width > 1 else 740)
-        columns, card_width, filter_columns = self.grid_layout
-        self.render_filters(filter_columns)
+        columns, card_width = self.grid_layout
+        self.render_filters()
         for child in self.products_panel.winfo_children():
             child.destroy()
         for column in range(5):

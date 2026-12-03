@@ -16,11 +16,13 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from PIL import Image
 
 from database import connect, get_database_path
+from categories import list_categories
 from menu_target import load_menu_target
 from website_content import IMAGE_FIELDS, read_content, validate_content
 
 
 MANIFEST = "catalog/menu.json"
+CATEGORY_CAPABILITY = "catalog/categories-v1.txt"
 SYNCED = "منوی آنلاین در سایت به‌روز است."
 PENDING_DEPLOY = "در GitHub ذخیره شد؛ در انتظار انتشار سایت."
 RETRYING = "تغییرات محلی محفوظ است؛ تلاش دوباره برای ارسال."
@@ -87,19 +89,20 @@ class LocalCatalog:
         with closing(connect()) as connection:
             connection.execute("BEGIN")
             rows = connection.execute("""
-                SELECT p.id, p.name, p.price, p.category, photo.digest, copy.description
-                FROM products AS p
+                SELECT p.id, p.name, p.price, c.name, photo.digest, copy.description, c.id
+                FROM products AS p JOIN categories AS c ON c.id=p.category_id
                 LEFT JOIN product_photos AS photo ON photo.product_id = p.id
                 LEFT JOIN website_product_copy AS copy ON copy.product_id = p.id
-                WHERE p.is_active = 1
+                WHERE p.is_active = 1 AND c.active = 1
                 ORDER BY p.id
             """).fetchall()
             settings, website_images = read_content(connection)
-            snapshot_key = (rows, settings, website_images)
+            categories = list_categories(connection)
+            snapshot_key = (rows, categories, settings, website_images)
             if snapshot_key == self.rows:
                 return self.snapshot
             source_photos = {}
-            for product_id, _, _, _, digest, _ in rows:
+            for product_id, _, _, _, digest, _, _ in rows:
                 if digest and digest not in self.photos and digest not in source_photos:
                     source_photos[digest] = connection.execute(
                         "SELECT jpeg FROM product_photos WHERE product_id = ?", (product_id,)
@@ -108,7 +111,7 @@ class LocalCatalog:
         photos = {}
         files = {}
         products = []
-        for product_id, name, price, category, digest, description in rows:
+        for product_id, name, price, category, digest, description, category_id in rows:
             if not (isinstance(name, str) and name.strip() and isinstance(price, int)
                     and 0 <= price <= 9_007_199_254_740_991):
                 raise CatalogError("نام یا قیمت یکی از محصولات قابل انتشار نیست.")
@@ -124,11 +127,14 @@ class LocalCatalog:
                 "id": product_id, "name": name, "price": price,
                 "category": category.strip() if category and category.strip() else "سایر",
                 "photo": photo_name,
+                "categoryId": category_id,
             })
             if description:
                 products[-1]["description"] = description
-        manifest = {"schema": 1, "products": products}
-        revision_source = products
+        manifest = {"schema": 1, "products": products, "categories": [
+            {"id": key, "name": label, "description": description, "position": position, "active": bool(active)}
+            for key, label, description, position, active in categories
+        ]}
         if settings is not None:
             images = {}
             for slot, image in website_images.items():
@@ -136,9 +142,10 @@ class LocalCatalog:
                     digest = sha256(image).hexdigest()
                     files[f"catalog/photos/{digest}.webp"] = image
                     images[slot] = digest
-            manifest["content"] = {"fields": validate_content(settings), "images": images}
-            revision_source = manifest.copy()
-        revision = sha256(canonical_json(revision_source)).hexdigest()
+            fields = {key: value for key, value in settings.items()
+                      if not key.startswith(("categoryTitle:", "categoryText:"))}
+            manifest["content"] = {"fields": validate_content(fields), "images": images}
+        revision = sha256(canonical_json(manifest)).hexdigest()
         manifest["revision"] = revision
         files[MANIFEST] = canonical_json(manifest)
         if len(files[MANIFEST]) > 512 * 1024:
@@ -188,6 +195,9 @@ class MenuPublisher:
         remote = {entry["path"]: entry["sha"] for entry in listing["tree"] if entry["type"] == "blob"}
         if MANIFEST not in remote:
             raise CatalogError("سایت عمومی برای همگام‌سازی آماده نیست.")
+
+        if CATEGORY_CAPABILITY not in remote:
+            raise CatalogError("ابتدا نسخهٔ سازگار سایت برای دسته‌بندی‌ها را مستقر کنید.")
 
         changed = {}
         # Keep previous photo URLs valid for visitors who still have an older menu cached.

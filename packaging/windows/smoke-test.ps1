@@ -1,7 +1,7 @@
 # Run only on a disposable Windows build runner.
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$installer = Join-Path $repo 'dist\installer\CafePOS-1.1.1-Setup.exe'
+$installer = Join-Path $repo 'dist\installer\CafePOS-1.1.2-Setup.exe'
 $python = Join-Path $repo 'build\windows-venv\Scripts\python.exe'
 $temp = Join-Path $env:RUNNER_TEMP ("CafePOS smoke " + [guid]::NewGuid().ToString('N'))
 $program = Join-Path $temp 'Program'
@@ -28,6 +28,21 @@ function Test-Database([string]$stage) {
     }
 }
 
+function Open-CafePOS {
+    $script:pos = Start-Process (Join-Path $program 'CafePOS.exe') -WorkingDirectory $program -PassThru
+    $deadline = (Get-Date).AddSeconds(40)
+    do {
+        Start-Sleep -Milliseconds 250
+        $pos.Refresh()
+        if ($pos.HasExited) { throw 'CafePOS exited on startup.' }
+    } while ($pos.MainWindowHandle -eq 0 -and (Get-Date) -lt $deadline)
+    if ($pos.MainWindowHandle -eq 0) { throw 'The installed CafePOS main window did not appear.' }
+    if ($pos.MainWindowTitle -notlike 'CafePOS |*') { throw "Unexpected window: $($pos.MainWindowTitle)" }
+    if (!$pos.CloseMainWindow() -or !$pos.WaitForExit(10000) -or $pos.ExitCode -ne 0) {
+        throw 'The installed app did not close normally.'
+    }
+}
+
 try {
     Install-CafePOS
     foreach ($name in @('CafePOS.exe', 'CafePOSRestore.exe', 'VERSION.txt',
@@ -49,18 +64,7 @@ try {
     }
     if (Test-Path $database) { throw 'Database exists before first launch.' }
 
-    $pos = Start-Process (Join-Path $program 'CafePOS.exe') -WorkingDirectory $program -PassThru
-    $deadline = (Get-Date).AddSeconds(40)
-    do {
-        Start-Sleep -Milliseconds 250
-        $pos.Refresh()
-        if ($pos.HasExited) { throw 'CafePOS exited on startup.' }
-    } while ($pos.MainWindowHandle -eq 0 -and (Get-Date) -lt $deadline)
-    if ($pos.MainWindowHandle -eq 0) { throw 'The installed CafePOS main window did not appear.' }
-    if ($pos.MainWindowTitle -notlike 'CafePOS |*') { throw "Unexpected window: $($pos.MainWindowTitle)" }
-    if (!$pos.CloseMainWindow() -or !$pos.WaitForExit(10000) -or $pos.ExitCode -ne 0) {
-        throw 'The installed app did not close normally.'
-    }
+    Open-CafePOS
     if (Test-Path (Join-Path $data 'menu-production.json')) { throw 'Publishing configuration should be absent.' }
 
     Test-Database 'fresh'
@@ -84,26 +88,33 @@ try {
     $worker.WaitForExit()
     Test-Database 'retained'
 
-    $previousSetup = Join-Path $temp 'CafePOS-1.1.0-Setup.exe'
-    Invoke-WebRequest -Uri 'https://github.com/farimah-tizghadam/cafe-pos/releases/download/v1.1.0-windows/CafePOS-1.1.0-Setup.exe' -OutFile $previousSetup
+    $restoredDatabase = $database
+    $env:LOCALAPPDATA = Join-Path $temp 'Legacy local data'
+    $database = Join-Path $env:LOCALAPPDATA 'CafePOS\cafe.db'
+    $previousSetup = Join-Path $temp 'CafePOS-1.1.1-Setup.exe'
+    Invoke-WebRequest -Uri 'https://github.com/farimah-tizghadam/cafe-pos/releases/download/v1.1.1-content.1/CafePOS-1.1.1-Setup.exe' -OutFile $previousSetup
     $previousHash = (Get-FileHash $previousSetup -Algorithm SHA256).Hash
-    if ($previousHash -ne '06ac7cce2e2dfe1a70c579791adb71135d6291c564ce691df0d81221b3cf9f93') {
+    if ($previousHash -ne '1d614045caff460124688faa612d955fdd654efe9321ab0d9f68d8d9dde3b715') {
         throw 'The previously released installer failed checksum verification.'
     }
     Install-CafePOS $previousSetup
-    Test-Database 'retained'
+    Open-CafePOS
+    Test-Database 'legacy'
     Install-CafePOS
-    if ((Get-Content (Join-Path $program 'VERSION.txt') -Raw).Trim() -ne 'CAFEPOS-WINDOWS-1.1.1-CONTENT') {
+    Open-CafePOS
+    if ((Get-Content (Join-Path $program 'VERSION.txt') -Raw).Trim() -ne 'CAFEPOS-WINDOWS-1.1.2') {
         throw 'Upgrade did not install the new version.'
     }
-    Test-Database 'retained'
+    Test-Database 'migrated'
     $uninstaller = Join-Path $program 'unins000.exe'
     $result = Start-Process $uninstaller -Wait -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
     if ($result.ExitCode -ne 0 -or (Test-Path (Join-Path $program 'CafePOS.exe'))) {
         throw "Uninstallation did not complete successfully ($($result.ExitCode))."
     }
+    Test-Database 'migrated'
+    $database = $restoredDatabase
     Test-Database 'retained'
-    Write-Host 'Passed installation, shortcuts, first launch, restore, 1.1.0-to-1.1.1 upgrade and uninstall retention.'
+    Write-Host 'Passed installation, shortcuts, first launch, restore, 1.1.1-to-1.1.2 upgrade and uninstall retention.'
 } finally {
     if ($pos -and !$pos.HasExited) { Stop-Process -Id $pos.Id -Force }
     if ($worker -and !$worker.HasExited) {

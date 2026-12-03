@@ -69,8 +69,10 @@ class ProductionMigrationTests(unittest.TestCase):
 
     def test_prior_full_pos_keeps_products_photos_sales_bills_refunds_and_settings(self):
         database.migrate_schema()  # Same unversioned schema used by the previous POS.
-        database.add_products("قهوه", 100000, "قهوه گرم", ("digest", b"photo bytes"))
-        database.add_products("چای", 70000, "چای و دمنوش")
+        with closing(database.connect()) as connection, connection:
+            connection.executemany("INSERT INTO products(name,price,category) VALUES (?,?,?)", (
+                ("قهوه", 100000, "قهوه گرم"), ("چای", 70000, "چای و دمنوش")))
+            connection.execute("INSERT INTO product_photos VALUES (1, 'digest', ?)", (b"photo bytes",))
         database.delete_product(2)
         database.update_cafe_settings("کافه", "نشانی", "1234", 58)
         database.open_cashier_session()
@@ -87,7 +89,9 @@ class ProductionMigrationTests(unittest.TestCase):
         def database_rows(path):
             with closing(sqlite3.connect(path)) as connection:
                 return {
-                    table: connection.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+                    table: connection.execute(
+                        f"SELECT {('id,name,price,is_active,category,image_path' if table == 'products' else '*')} "
+                        f"FROM {table} ORDER BY rowid").fetchall()
                     for table in ("products", "product_photos", "cashier_sessions", "orders",
                                   "order_items", "cafe_tables", "table_bills", "refunds", "cafe_settings")
                 }

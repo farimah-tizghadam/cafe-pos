@@ -1,3 +1,4 @@
+from categories import list_categories
 from website_content import product_description, save_product_description
 from ui_assets import font_family
 from ui_theme import Window, messagebox, Label, Frame, Listbox, simpledialog, pack_scrollable
@@ -101,22 +102,11 @@ class ProductManagement(Window):
             justify="right",
             state="readonly",
             width=23,
-            values=[
-                "سایر",
-                "قهوه گرم",
-                "قهوه سرد",
-                "نوشیدنی گرم",
-                "نوشیدنی سرد",
-                "چای و دمنوش",
-                "کیک و دسر",
-                "غذا",
-                "سیب‌زمینی"
-            ]
+            postcommand=self.refresh_category_choices
         )
         self.category_combo.grid(
             row=2, column=2, padx=8, pady=4
         )
-        self.category_combo.set("سایر")
 
         Label(form, text="توضیحات آنلاین:").grid(row=3, column=3, padx=8, pady=4)
         self.description_entry = ttk.Entry(form, justify="right", width=25)
@@ -184,19 +174,8 @@ class ProductManagement(Window):
             justify="right",
             state="readonly",
             width=15,
-            values=[
-                "سایر",
-                "قهوه گرم",
-                "قهوه سرد",
-                "نوشیدنی گرم",
-                "نوشیدنی سرد",
-                "چای و دمنوش",
-                "کیک و دسر",
-                "غذا",
-                "سیب‌زمینی"
-            ]
+            postcommand=self.refresh_category_choices
         )
-        self.edit_category_combo.set("سایر")
         self.edit_category_combo.pack(side="right", padx=5)
 
 
@@ -303,7 +282,15 @@ class ProductManagement(Window):
             return
         self.refresh_products()
 
+    def refresh_category_choices(self):
+        self.category_ids = {name: key for key, name, _, _, active in list_categories() if active}
+        for entry in (self.category_combo, self.edit_category_combo):
+            entry.configure(values=list(self.category_ids))
+            if entry.get() not in self.category_ids:
+                entry.set("سایر" if "سایر" in self.category_ids else next(iter(self.category_ids), ""))
+
     def refresh_products(self):
+        self.refresh_category_choices()
         products = get_products_with_categories()
 
         # Keep the original 3-value tuples for editing and deactivation.
@@ -373,7 +360,7 @@ class ProductManagement(Window):
             return
 
         try:
-            add_products(name, price, category, self.new_photo, self.description_entry.get())
+            add_products(name, price, self.category_ids.get(category, category), self.new_photo, self.description_entry.get())
         except Exception as error:
             messagebox.showerror(
                 "خطا",
@@ -465,7 +452,7 @@ class ProductManagement(Window):
             return
 
         try:
-            update_product_category(product_id, new_category)
+            update_product_category(product_id, self.category_ids.get(new_category, new_category))
         except Exception as error:
             messagebox.showerror(
                 "خطا",
