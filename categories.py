@@ -9,7 +9,7 @@ OTHER = "سایر"
 
 def name_key(name):
     value = unicodedata.normalize("NFKC", name).translate(str.maketrans("يىك\u200c", "ییک "))
-    return " ".join(value.casefold().split())
+    return " ".join("".join(c for c in value.casefold() if unicodedata.category(c) != "Cf").split())
 
 
 def validate_name(name):

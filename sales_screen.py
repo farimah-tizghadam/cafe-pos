@@ -289,6 +289,8 @@ class SalesScreen:
         self.render_products()
 
     def render_filters(self):
+        canvas = self.filters._parent_canvas
+        previous = canvas.xview()[0] if self.category is not None else 1.0
         for child in self.filters.winfo_children():
             child.destroy()
         options = [None, *self.categories]
@@ -303,6 +305,10 @@ class SalesScreen:
             )
             button.pack(side="right", padx=3, pady=3)
             self.category_buttons[category] = button
+
+        # Tk's initial scroll position is the left edge. Start at the right
+        # edge so the Persian “all products” control is visible first.
+        self.filters.after_idle(lambda: canvas.xview_moveto(previous))
 
     def show_more(self):
         self.limit += PAGE_SIZE
