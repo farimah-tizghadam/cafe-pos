@@ -52,12 +52,19 @@ class MigrationConnection:
         pass
 
 
-def connect():
+STARTUP_BUSY_TIMEOUT = 15
+
+
+def connect(*, timeout=5):
     migration = _migration_connection.get()
     if migration is not None:
         return migration
-    connection = sqlite3.connect(get_database_path())
-    connection.execute("PRAGMA foreign_keys = ON")
+    connection = sqlite3.connect(get_database_path(), timeout=timeout)
+    try:
+        connection.execute("PRAGMA foreign_keys = ON")
+    except sqlite3.Error:
+        connection.close()
+        raise
     return connection
 
 
@@ -437,23 +444,22 @@ def add_discount_fields():
 
 
 def create_products_table():
-    connection = connect()
+    with closing(connect()) as connection:
 
-    cursor = connection.cursor()
+        cursor = connection.cursor()
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS products (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            price INTEGER NOT NULL,
-            is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
-            image_path TEXT
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS products (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                price INTEGER NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
+                image_path TEXT
 
-        )
-    """)
+            )
+        """)
 
-    connection.commit()
-    connection.close()
+        connection.commit()
 
 
 
@@ -663,17 +669,16 @@ def add_products(name, price, category=None, photo=None, description=""):
 
 
 def get_product():
-    connection = connect()
-    cursor = connection.cursor()
+    with closing(connect()) as connection:
+        cursor = connection.cursor()
 
 
-    cursor.execute("SELECT id, name, price FROM products WHERE is_active = 1")
+        cursor.execute("SELECT id, name, price FROM products WHERE is_active = 1")
 
-    products = cursor.fetchall()
+        products = cursor.fetchall()
 
-    connection.close()
 
-    return products
+        return products
 
 
 
@@ -694,52 +699,49 @@ def get_products_with_categories(*, sellable=False):
         
 
 def update_product_price(product_id, new_price):
-    connection = connect()
-    cursor = connection.cursor()
+    with closing(connect()) as connection:
+        cursor = connection.cursor()
 
-    cursor.execute(
-        "UPDATE products SET price = ? WHERE id = ?",
-        (new_price, product_id)
-    )
+        cursor.execute(
+            "UPDATE products SET price = ? WHERE id = ?",
+            (new_price, product_id)
+        )
 
-    connection.commit()
-    connection.close()
+        connection.commit()
 
 
 def delete_product(product_id):
-    connection = connect()
-    cursor = connection.cursor()
+    with closing(connect()) as connection:
+        cursor = connection.cursor()
 
-    cursor.execute(
-        "UPDATE products SET is_active = 0 where id = ?",
-        (product_id,)
-    )
+        cursor.execute(
+            "UPDATE products SET is_active = 0 where id = ?",
+            (product_id,)
+        )
 
-    connection.commit()
-    connection.close()
+        connection.commit()
 
 
 def create_order_table():
-    connection = connect()
-    cursor = connection.cursor()
+    with closing(connect()) as connection:
+        cursor = connection.cursor()
 
 
-    cursor.execute(
-        """
-        CREATE TABLE IF NOT EXISTS orders (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id INTEGER NOT NULL,
-            total INTEGER NOT NULL,
-            created_at TEXT NOT NULL,
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL,
+                total INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
 
-            FOREIGN KEY (session_id)
-                REFERENCES cashier_sessions(id)
+                FOREIGN KEY (session_id)
+                    REFERENCES cashier_sessions(id)
+            )
+            """
         )
-        """
-    )
 
-    connection.commit()
-    connection.close()
+        connection.commit()
 
 
 def calculate_discount(subtotal, discount_type="none", discount_value=0):
@@ -931,58 +933,56 @@ def save_order(
         conn.close()
 
 def create_order_items_table():
-    connection = connect()
-    cursor = connection.cursor()
+    with closing(connect()) as connection:
+        cursor = connection.cursor()
 
-    cursor.execute(
-        """
-        CREATE TABLE IF NOT EXISTS order_items (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            order_id INTEGER NOT NULL,
-            product_id INTEGER NOT NULL,
-            quantity INTEGER NOT NULL,
-            price INTEGER NOT NULL,
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS order_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id INTEGER NOT NULL,
+                product_id INTEGER NOT NULL,
+                quantity INTEGER NOT NULL,
+                price INTEGER NOT NULL,
 
-            FOREIGN KEY (order_id)
-                REFERENCES orders(id),
+                FOREIGN KEY (order_id)
+                    REFERENCES orders(id),
 
-            FOREIGN KEY (product_id)
-                REFERENCES products(id)
+                FOREIGN KEY (product_id)
+                    REFERENCES products(id)
+            )
+            """
         )
-        """
-    )
 
 
-    connection.commit()
-    connection.close()
+        connection.commit()
 
 
 
 def  get_order_items(order_id):
-    connection = connect()
-    cursor = connection.cursor()
+    with closing(connect()) as connection:
+        cursor = connection.cursor()
 
-    cursor.execute(
-        """
-        SELECT 
-            COALESCE(order_items.product_name, products.name),
-            order_items.quantity,
-            order_items.price
-        FROM order_items
-        JOIN products 
-            ON order_items.product_id = products.id
-        JOIN orders
-            ON order_items.order_id = orders.id
-        WHERE orders.id = ?
+        cursor.execute(
+            """
+            SELECT
+                COALESCE(order_items.product_name, products.name),
+                order_items.quantity,
+                order_items.price
+            FROM order_items
+            JOIN products
+                ON order_items.product_id = products.id
+            JOIN orders
+                ON order_items.order_id = orders.id
+            WHERE orders.id = ?
 
-        """,
-        (order_id,)
-    )
+            """,
+            (order_id,)
+        )
 
-    items = cursor.fetchall()
-    connection.close()
+        items = cursor.fetchall()
 
-    return items
+        return items
 
 
 
@@ -1020,106 +1020,102 @@ def get_table_bill_items(bill_id):
 
 
 def create_cashier_sessions_table():
-    connection = connect()
-    cursor = connection.cursor()
+    with closing(connect()) as connection:
+        cursor = connection.cursor()
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS cashier_sessions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            status INTEGER NOT NULL CHECK (status IN (0, 1)),
-            opened_at TEXT NOT NULL,
-            closed_at TEXT 
-        )
-    """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS cashier_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                status INTEGER NOT NULL CHECK (status IN (0, 1)),
+                opened_at TEXT NOT NULL,
+                closed_at TEXT
+            )
+        """)
 
-    connection.commit()
-    connection.close()
+        connection.commit()
 
 
 def open_cashier_session():
-    connection = connect()
-    cursor = connection.cursor()
+    with closing(connect()) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        cursor = connection.cursor()
 
 
-    # check if a session is already open
-    cursor.execute(
-        "SELECT id FROM cashier_sessions WHERE status = 1"
-    )
-    open_session = cursor.fetchone()
+        # check if a session is already open
+        cursor.execute(
+            "SELECT id FROM cashier_sessions WHERE status = 1"
+        )
+        open_session = cursor.fetchone()
 
-    if open_session is not None:
-        print("Cashier session is already open")
-        connection.close()
-        return
+        if open_session is not None:
+            print("Cashier session is already open")
+            return
 
-    # open a new session
-    opened_at = datetime.now()
+        # open a new session
+        opened_at = datetime.now()
 
-    cursor.execute(
-        """
-        INSERT INTO cashier_sessions (status, opened_at, closed_at) values (?, ?, ?)
-        """,
-        (1, opened_at, None)
+        cursor.execute(
+            """
+            INSERT INTO cashier_sessions (status, opened_at, closed_at) values (?, ?, ?)
+            """,
+            (1, opened_at, None)
 
-    )
+        )
 
-    connection.commit()
-    connection.close()
+        connection.commit()
 
-    print("Cashier session opened successfully")
+        print("Cashier session opened successfully")
 
 
 def get_open_cashier_session():
-    connection = connect()
-    cursor = connection.cursor()
-    
-    cursor.execute(
-        "SELECT id FROM cashier_sessions where status = 1"
-    )
+    with closing(connect()) as connection:
+        cursor = connection.cursor()
 
-    open_session = cursor.fetchone()
+        cursor.execute(
+            "SELECT id FROM cashier_sessions where status = 1"
+        )
 
-    connection.close()
+        open_session = cursor.fetchone()
 
-    if open_session is None:
-        return None
 
-    return open_session[0]
+        if open_session is None:
+            return None
+
+        return open_session[0]
 
 
 def close_cashier_session():
-    connection = connect()
-    cursor = connection.cursor()
+    with closing(connect()) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        cursor = connection.cursor()
 
-    cursor.execute(
-        """
-        SELECT id FROM cashier_sessions WHERE status = 1
-        """
-    )
+        cursor.execute(
+            """
+            SELECT id FROM cashier_sessions WHERE status = 1
+            """
+        )
 
-    open_session = cursor.fetchone()
+        open_session = cursor.fetchone()
 
-    if open_session is None:
-        print("No open cashier session")
-        connection.close()
-        return
+        if open_session is None:
+            print("No open cashier session")
+            return
 
-    session_id = open_session[0]
-    closed_at = datetime.now()
+        session_id = open_session[0]
+        closed_at = datetime.now()
 
-    cursor.execute(
-        """
-        UPDATE cashier_sessions
-        SET status = ?, closed_at = ?
-        WHERE id = ?
-        """,
-        (0, closed_at, session_id)
-    )
+        cursor.execute(
+            """
+            UPDATE cashier_sessions
+            SET status = ?, closed_at = ?
+            WHERE id = ?
+            """,
+            (0, closed_at, session_id)
+        )
 
-    connection.commit()
-    connection.close()
+        connection.commit()
 
-    print("cashier session closed successfully")
+        print("cashier session closed successfully")
 
 
 def get_current_session_orders():
@@ -1128,29 +1124,28 @@ def get_current_session_orders():
     if session_id is None:
         return None
 
-    connection = connect()
-    cursor = connection.cursor()
+    with closing(connect()) as connection:
+        cursor = connection.cursor()
 
-    cursor.execute(
-        """
-        SELECT o.id, o.total, o.created_at 
-        FROM orders AS o
-        LEFT JOIN table_bills AS b
-            ON o.bill_id = b.id
-        WHERE o.session_id = ?
-          AND (
-                o.bill_id IS NULL
-                OR b.status = 'closed'
-              )
-        ORDER BY o.id
-        """,
-        (session_id,)
-    )
+        cursor.execute(
+            """
+            SELECT o.id, o.total, o.created_at
+            FROM orders AS o
+            LEFT JOIN table_bills AS b
+                ON o.bill_id = b.id
+            WHERE o.session_id = ?
+              AND (
+                    o.bill_id IS NULL
+                    OR b.status = 'closed'
+                  )
+            ORDER BY o.id
+            """,
+            (session_id,)
+        )
 
-    orders = cursor.fetchall()
-    connection.close()
+        orders = cursor.fetchall()
 
-    return orders
+        return orders
 
 
 def get_cashier_sessions():
@@ -2391,11 +2386,25 @@ def ensure_website_tables(connection):
     )""")
 
 
+def website_schema_is_ready(connection):
+    if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+        return False
+    return connection.execute("""SELECT count(*) FROM sqlite_master WHERE type='table'
+        AND name IN ('website_content', 'website_images', 'website_product_copy')""").fetchone()[0] == 3
+
+
+def is_database_busy(error):
+    code = getattr(error, "sqlite_errorcode", None)
+    return code is not None and code & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+
+
 def initialize_database():
     path = get_database_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     existed = path.exists()
-    with closing(connect()) as connection, connection:
+    with closing(connect(timeout=STARTUP_BUSY_TIMEOUT)) as connection, connection:
+        if website_schema_is_ready(connection):
+            return
         connection.execute("BEGIN IMMEDIATE")
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version == SCHEMA_VERSION:

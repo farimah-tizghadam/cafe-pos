@@ -1,3 +1,5 @@
+import database
+from profile_lock import ProfileInUse, lock_profile
 from database import (
     initialize_database,
     get_product, 
@@ -305,5 +307,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        with lock_profile(database.get_database_path()):
+            main()
+    except ProfileInUse as error:
+        raise SystemExit(str(error)) from error
 

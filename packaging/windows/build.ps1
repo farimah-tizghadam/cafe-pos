@@ -1,4 +1,5 @@
 param(
+    [switch]$IncludeLegacyCandidate,
     [string]$Python = 'python',
     [string]$InnoCompiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 )
@@ -35,11 +36,22 @@ try {
         '--add-data', 'assets/fonts;assets/fonts', 'restore_worker.py'))
     Invoke-Checked $buildPython @('packaging/windows/collect-notices.py', 'dist/CafePOS/licenses')
     Invoke-Checked $InnoCompiler @('packaging\windows\CafePOS.iss')
-    $installer = Get-Item 'dist\installer\CafePOS-1.1.2-Setup.exe'
-    $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$hash  $($installer.Name)" | Set-Content -Encoding ascii (Join-Path $installer.DirectoryName 'SHA256SUMS.txt')
-    Write-Host "Built $($installer.FullName)"
-    Write-Host "SHA-256 $hash"
+    if ($IncludeLegacyCandidate) {
+        Invoke-Checked $InnoCompiler @('/DTargetMinWindows=6.3', '/DSetupName=CafePOS-1.1.3-Windows81-x64-Candidate-Setup',
+                                      'packaging\windows\CafePOS.iss')
+    }
+    $names = @('CafePOS-1.1.3-Setup.exe')
+    if ($IncludeLegacyCandidate) {
+        $names += 'CafePOS-1.1.3-Windows81-x64-Candidate-Setup.exe'
+    }
+    $sums = foreach ($name in $names) {
+        $installer = Get-Item (Join-Path 'dist\installer' $name)
+        $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        Write-Host "Built $($installer.FullName)"
+        Write-Host "SHA-256 $hash"
+        "$hash  $name"
+    }
+    $sums | Set-Content -Encoding ascii 'dist\installer\SHA256SUMS.txt'
 } finally {
     Pop-Location
 }

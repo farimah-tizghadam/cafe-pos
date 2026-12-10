@@ -1,3 +1,4 @@
+from contextlib import closing
 import os
 import sqlite3
 import sys
@@ -5,6 +6,7 @@ import time
 from pathlib import Path
 import ctypes
 from ctypes import wintypes
+from profile_lock import lock_profile
 
 
 def main():
@@ -14,6 +16,9 @@ def main():
     backup_path = Path(sys.argv[1]).resolve()
     database_path = Path(sys.argv[2]).resolve()
     pos_pid = int(sys.argv[3])
+
+    if backup_path == database_path:
+        raise ValueError("The backup must be a different file from the active database.")
 
     if not backup_path.is_file():
         raise ValueError("Backup file not found.")
@@ -60,6 +65,11 @@ def main():
         # The database lock check below provides another safeguard.
         print("POS process is already closed or unavailable.")
         
+    with lock_profile(database_path):
+        restore(backup_path, database_path)
+
+
+def restore(backup_path, database_path):
     # Check that SQLite is not currently locked.
     connection = sqlite3.connect(database_path, timeout=2)
 
@@ -78,10 +88,10 @@ def main():
         database.get_database_path = lambda: database_path
 
         # Validate the selected backup before changing anything.
-        with sqlite3.connect(
+        with closing(sqlite3.connect(
             backup_path.as_uri() + "?mode=ro",
             uri=True
-        ) as source:
+        )) as source:
 
             result = source.execute(
                 "PRAGMA integrity_check"
@@ -137,11 +147,11 @@ def main():
         database.backup_database(safety_backup)
 
         # Restore into the existing database through SQLite.
-        with sqlite3.connect(
+        with closing(sqlite3.connect(
             backup_path.as_uri() + "?mode=ro",
             uri=True
-        ) as source:
-            with sqlite3.connect(database_path) as destination:
+        )) as source:
+            with closing(sqlite3.connect(database_path)) as destination:
                 source.backup(destination)
 
     finally:

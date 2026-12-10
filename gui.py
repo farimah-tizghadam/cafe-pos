@@ -1,5 +1,7 @@
 from categories import list_categories
 from category_management import CategoryManagement
+import database
+from profile_lock import ProfileInUse, lock_profile
 from ui_assets import font_family
 from ui_theme import Window, messagebox, Label, simpledialog, color, apply_theme, load_theme
 from ui_palette import CREAM, FOREST, DANGER, SOFT, LINE, TEXT
@@ -1135,6 +1137,17 @@ class CafePOS:
         
 
 def main():
+    try:
+        with lock_profile(database.get_database_path()):
+            return run_pos()
+    except ProfileInUse as error:
+        messagebox.showwarning("صندوق در حال استفاده است", str(error))
+    except OSError as error:
+        messagebox.showerror("دسترسی به پروندهٔ صندوق", str(error))
+    return 1
+
+
+def run_pos():
     debug = os.environ.get("CAFEPOS_STARTUP_DEBUG") == "1"
 
     def trace(message):
@@ -1149,6 +1162,12 @@ def main():
         trace(f"Database initialization failed ({type(error).__name__})")
         # Tk creates a temporary dialog parent. The CustomTkinter root has
         # not been created yet, so no main window can be left hidden.
+        if database.is_database_busy(error):
+            messagebox.showerror(
+                "پایگاه داده در حال استفاده است",
+                "صندوق‌های دیگر و ابزار بازیابی یا پشتیبان‌گیری را ببندید و دوباره تلاش کنید.",
+            )
+            return 1
         messagebox.showerror(
             "ارتقای پایگاه داده ناموفق بود",
             f"صندوق باز نشد. پرونده‌ها را بررسی کنید.\n{error}",
@@ -1160,6 +1179,9 @@ def main():
     # CTk 5.2.2 remembers an early explicit withdraw() on Windows and
     # suppresses its first show after the title-bar refresh in mainloop().
     # Let CTk own initial visibility. No withdraw()/deiconify() before it.
+    if sys.platform == "win32" and sys.getwindowsversion().major < 10:
+        # Keep the system title bar on Windows 8.1. In-app themes still work.
+        ctk.CTk._deactivate_windows_window_header_manipulation = True
     root = ctk.CTk()
     app = CafePOS(root)
 
@@ -1177,9 +1199,15 @@ def main():
         root.after(1000, lambda: report_visibility("First event-loop check"))
         report_visibility("Entering event loop")
 
-    root.mainloop()
+    try:
+        root.mainloop()
+    finally:
+        app.menu_sync.stop(wait=True)
     return 0
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--compatibility-check":
+        from runtime_check import run
+        raise SystemExit(run(sys.argv[2]))
     raise SystemExit(main())

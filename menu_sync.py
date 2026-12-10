@@ -2,16 +2,17 @@ import base64
 import json
 import logging
 import re
+import ssl
 from contextlib import closing
 from datetime import datetime
 from hashlib import sha1, sha256
 from io import BytesIO
 from queue import Empty, SimpleQueue
-from threading import Event, Thread
+from threading import Event, Thread, current_thread
 from time import monotonic, time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from PIL import Image
 
@@ -158,7 +159,9 @@ class MenuPublisher:
     def __init__(self, target, token_reader):
         self.target = target
         self.token_reader = token_reader
-        self.opener = build_opener(RejectRedirects())
+        context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        self.opener = build_opener(HTTPSHandler(context=context), RejectRedirects())
 
     def request(self, method, url, *, token=None, data=None, headers=None):
         request_headers = {"User-Agent": "CafePOS-public-menu", **(headers or {})}
@@ -251,6 +254,7 @@ class MenuSync:
         self.stop_event = Event()
         self.wake_event = Event()
         self.credential_service = None
+        self.worker = None
         try:
             path = get_database_path()
             target = load_menu_target(path)
@@ -261,7 +265,8 @@ class MenuSync:
             self.credential_service = target.credential_service(path)
             self.url = target.public_url
             self.status = "در انتظار بررسی منوی آنلاین."
-            Thread(target=self.run, args=(MenuPublisher(target, self.read_token),), daemon=True).start()
+            self.worker = Thread(target=self.run, args=(MenuPublisher(target, self.read_token),), daemon=True)
+            self.worker.start()
 
     def read_token(self):
         return credential_vault().get_password(self.credential_service, CREDENTIAL_ACCOUNT)
@@ -342,6 +347,8 @@ class MenuSync:
             except Empty:
                 return self.status
 
-    def stop(self):
+    def stop(self, *, wait=False):
         self.stop_event.set()
         self.wake_event.set()
+        if wait and self.worker and self.worker is not current_thread():
+            self.worker.join(timeout=12)

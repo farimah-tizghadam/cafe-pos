@@ -1,4 +1,10 @@
-#define AppVersion "1.1.2"
+#define AppVersion "1.1.3"
+#ifndef TargetMinWindows
+  #define TargetMinWindows "10.0"
+#endif
+#ifndef SetupName
+  #define SetupName "CafePOS-1.1.3-Setup"
+#endif
 
 [Setup]
 AppId={{6B26F8AD-B5FB-4652-BB80-C2F7F37F9E65}
@@ -11,11 +17,11 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0
+MinVersion={#TargetMinWindows}
 SetupIconFile=..\..\CafePOS.ico
 UninstallDisplayIcon={app}\CafePOS.exe
 OutputDir=..\..\dist\installer
-OutputBaseFilename=CafePOS-{#AppVersion}-Setup
+OutputBaseFilename={#SetupName}
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes

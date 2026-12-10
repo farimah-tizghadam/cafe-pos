@@ -1,6 +1,7 @@
 """Shared styling, window geometry and dialogs for the desktop application."""
 import os
 import re
+import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 import tkinter as tk
@@ -146,7 +147,7 @@ class Window(tk.Toplevel):
         self.update_titlebar()
 
     def update_titlebar(self):
-        if self.tk.call("tk", "windowingsystem") == "win32":
+        if sys.platform == "win32" and sys.getwindowsversion().major >= 10:
             import ctypes
             from ctypes import wintypes
             user32 = ctypes.windll.user32

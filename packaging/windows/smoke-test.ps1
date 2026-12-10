@@ -1,7 +1,9 @@
 # Run only on a disposable Windows build runner.
+param([string]$InstallerName = 'CafePOS-1.1.3-Setup.exe',
+      [string]$NetworkReport = '')
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$installer = Join-Path $repo 'dist\installer\CafePOS-1.1.2-Setup.exe'
+$installer = Join-Path $repo (Join-Path 'dist\installer' $InstallerName)
 $python = Join-Path $repo 'build\windows-venv\Scripts\python.exe'
 $temp = Join-Path $env:RUNNER_TEMP ("CafePOS smoke " + [guid]::NewGuid().ToString('N'))
 $program = Join-Path $temp 'Program'
@@ -67,6 +69,15 @@ try {
     Open-CafePOS
     if (Test-Path (Join-Path $data 'menu-production.json')) { throw 'Publishing configuration should be absent.' }
 
+    if ($NetworkReport) {
+        $reportFile = Join-Path $temp 'network.json'
+        $check = Start-Process (Join-Path $program 'CafePOS.exe') -Wait -PassThru -ArgumentList @(
+            '--compatibility-check', "`"$reportFile`""
+        )
+        Get-Content $reportFile
+        if ($check.ExitCode -ne 0) { throw 'Packaged TLS/API probe failed.' }
+        Copy-Item $reportFile $NetworkReport
+    }
     Test-Database 'fresh'
     $backup = Join-Path $data 'test backup.db'
     $worker = Start-Process (Join-Path $program 'CafePOSRestore.exe') -PassThru -ArgumentList @(
@@ -102,7 +113,7 @@ try {
     Test-Database 'legacy'
     Install-CafePOS
     Open-CafePOS
-    if ((Get-Content (Join-Path $program 'VERSION.txt') -Raw).Trim() -ne 'CAFEPOS-WINDOWS-1.1.2') {
+    if ((Get-Content (Join-Path $program 'VERSION.txt') -Raw).Trim() -ne 'CAFEPOS-WINDOWS-1.1.3') {
         throw 'Upgrade did not install the new version.'
     }
     Test-Database 'migrated'
@@ -114,7 +125,7 @@ try {
     Test-Database 'migrated'
     $database = $restoredDatabase
     Test-Database 'retained'
-    Write-Host 'Passed installation, shortcuts, first launch, restore, 1.1.1-to-1.1.2 upgrade and uninstall retention.'
+    Write-Host 'Passed installation, shortcuts, first launch, restore, 1.1.1-to-1.1.3 upgrade and uninstall retention.'
 } finally {
     if ($pos -and !$pos.HasExited) { Stop-Process -Id $pos.Id -Force }
     if ($worker -and !$worker.HasExited) {
